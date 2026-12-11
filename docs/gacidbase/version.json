@@ -1,6 +1,6 @@
 {
   "latest": "1.1.1",
-  "url": "https://dakagoa.github.io/GoaSynth/gacidbase/",
+  "url": "https://dakagoa.com/gacidbase/",
   "notes": [
     "A Windows installer, G-AcidBase-Setup-1.1.1.exe: it puts the plugin and the standalone app where DAWs look for them - the standard VST3 folder every host scans (Windows asks for administrator permission once) or any custom folder - adds an Add/Remove-Programs entry, installs with no window at all through --silent <folder>, and removes everything again through --uninstall.",
     "The plugin checks for a new release by itself, once per session, on the first window opening. It stays silent unless a newer version is really available, so an unreachable feed and an up-to-date build say nothing; CHECK FOR UPDATES by hand still always answers, and reopening the window never repeats the automatic request.",

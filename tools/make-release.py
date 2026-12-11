@@ -54,7 +54,7 @@ PUBLISHED_SUMS = ROOT / "docs" / "downloads" / "SHA256SUMS.txt"
 EULA_HTML = ROOT / "docs" / "legal" / "eula.html"
 
 REPO_URL = "https://github.com/DakaGoa/GoaSynth"
-SITE_URL = "https://dakagoa.github.io/GoaSynth/"
+SITE_URL = "https://dakagoa.com/"
 PRODUCT_URL = SITE_URL + "goasynth/"
 
 

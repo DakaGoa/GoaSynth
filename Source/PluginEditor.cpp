@@ -5068,7 +5068,7 @@ GoaSynthAudioProcessorEditor::GoaSynthAudioProcessorEditor (GoaSynthAudioProcess
             {
                 // The site's release-notes section. No embedded browser in the
                 // plugin: hand the URL to the system's default browser.
-                juce::URL ("https://dakagoa.github.io/GoaSynth/#whats-new")
+                juce::URL ("https://dakagoa.com/#whats-new")
                     .launchInDefaultBrowser();
             };
             m.addItem (log);
@@ -7415,7 +7415,7 @@ goaui::AboutOverlay::AboutOverlay()
     stateLine.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (stateLine);
 
-    siteLine.setText ("goasynth \u2014 dakagoa.github.io/GoaSynth", juce::dontSendNotification);
+    siteLine.setText ("goasynth \u2014 dakagoa.com", juce::dontSendNotification);
     siteLine.setFont (juce::Font (juce::FontOptions (11.5f)));
     siteLine.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (siteLine);
@@ -7672,9 +7672,9 @@ namespace
 {
     // The product site, and the feed it publishes: same origin, one path
     // apart. The result dialogs link here; the fetch reads the feed below.
-    constexpr const char* siteUrl = "https://dakagoa.github.io/GoaSynth/";
+    constexpr const char* siteUrl = "https://dakagoa.com/";
     constexpr const char* updateFeedUrl =
-        "https://dakagoa.github.io/GoaSynth/version.json";
+        "https://dakagoa.com/version.json";
 
     // Release assets live on GitHub, not on the site: the Release workflow
     // attaches GoaSynth-Setup-<version>.exe to every vX.Y.Z release (the same

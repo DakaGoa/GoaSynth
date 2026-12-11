@@ -260,7 +260,7 @@ int main()
         // is a page that *declares* a different origin, and hitting both would
         // test the same branch twice.
         const int n = replaceAll (docs / "legal" / "terms.html",
-                                  "<link rel=\"canonical\" href=\"https://dakagoa.github.io/GoaSynth/legal/terms.html\">",
+                                  "<link rel=\"canonical\" href=\"https://dakagoa.com/legal/terms.html\">",
                                   "<link rel=\"canonical\" href=\"https://goasynth.example.com/legal/terms.html\">");
         expect (n == 1, "address drift: expected exactly one canonical link to rewrite, found "
                         + std::to_string (n));
@@ -279,8 +279,8 @@ int main()
 
     {
         const int n = replaceAll (docs / "sitemap.xml",
-                                  "<loc>https://dakagoa.github.io/GoaSynth/legal/terms.html</loc>",
-                                  "<loc>https://dakagoa.github.io/GoaSynth/legal/terms-2.html</loc>");
+                                  "<loc>https://dakagoa.com/legal/terms.html</loc>",
+                                  "<loc>https://dakagoa.com/legal/terms-2.html</loc>");
         expect (n == 1, "sitemap drift: expected exactly one <loc> entry to rewrite, found "
                         + std::to_string (n));
 
@@ -302,7 +302,7 @@ int main()
 
     {
         const int n = replaceAll (docs / "goasynth" / "index.html",
-                                  "<meta property=\"og:image\" content=\"https://dakagoa.github.io/GoaSynth/assets/ui-overview.png\">",
+                                  "<meta property=\"og:image\" content=\"https://dakagoa.com/assets/ui-overview.png\">",
                                   "<meta property=\"og:image\" content=\"https://old-site.example/assets/ui-overview.png\">");
         expect (n == 1, "head drift: expected exactly one og:image tag to rewrite, found "
                         + std::to_string (n));
@@ -321,8 +321,8 @@ int main()
 
     {
         const int n = replaceAll (docs / "goasynth" / "index.html",
-                                  "<meta property=\"og:url\" content=\"https://dakagoa.github.io/GoaSynth/goasynth/\">",
-                                  "<meta property=\"og:url\" content=\"https://dakagoa.github.io/GoaSynth/index.html\">");
+                                  "<meta property=\"og:url\" content=\"https://dakagoa.com/goasynth/\">",
+                                  "<meta property=\"og:url\" content=\"https://dakagoa.com/index.html\">");
         expect (n == 1, "og:url drift: expected exactly one og:url tag to rewrite, found "
                         + std::to_string (n));
 
@@ -341,7 +341,7 @@ int main()
 
     {
         const int n = replaceAll (docs / "goasynth" / "index.html",
-                                  R"("image": "https://dakagoa.github.io/GoaSynth/assets/ui-overview.png")",
+                                  R"("image": "https://dakagoa.com/assets/ui-overview.png")",
                                   R"("image": "https://old-site.example/assets/ui-overview.png")");
         expect (n == 1, "JSON-LD drift: expected exactly one image URL to rewrite, found "
                         + std::to_string (n));

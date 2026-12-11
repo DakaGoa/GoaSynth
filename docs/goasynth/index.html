@@ -13,15 +13,15 @@
      the site to a custom domain means changing this line, the same base in
      sitemap.xml, the sitemap line in robots.txt, and the canonical link in each
      legal page. -->
-<link rel="canonical" href="https://dakagoa.github.io/GoaSynth/goasynth/">
+<link rel="canonical" href="https://dakagoa.com/goasynth/">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="DakaGoaAudio">
-<meta property="og:url" content="https://dakagoa.github.io/GoaSynth/goasynth/">
+<meta property="og:url" content="https://dakagoa.com/goasynth/">
 <meta property="og:locale" content="en">
 <meta property="og:title" content="GoaSynth — Goa Trance VST3 Synthesizer">
 <meta property="og:description" content="303 acid, supersaws, trancegate and arp locked to the transport, OTT, an AI patch designer that runs offline or on your own API key, and a tempo-locked trancegate. Free and open source for Windows, macOS and Linux.">
-<meta property="og:image" content="https://dakagoa.github.io/GoaSynth/assets/ui-overview.png">
+<meta property="og:image" content="https://dakagoa.com/assets/ui-overview.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1120">
 <meta property="og:image:height" content="780">
@@ -29,7 +29,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="GoaSynth — Goa Trance VST3 Synthesizer">
 <meta name="twitter:description" content="303 acid, supersaws, a tempo-locked trancegate and arp, OTT, and an AI patch designer that runs offline. 175 presets, free and open source.">
-<meta name="twitter:image" content="https://dakagoa.github.io/GoaSynth/assets/ui-overview.png">
+<meta name="twitter:image" content="https://dakagoa.com/assets/ui-overview.png">
 <meta name="twitter:image:alt" content="The GoaSynth interface in its UV GOA skin.">
 <meta name="theme-color" content="#0b0714">
 <link rel="icon" href="../favicon.ico">
@@ -47,26 +47,26 @@
   "@graph": [
     {
       "@type": "WebSite",
-      "@id": "https://dakagoa.github.io/GoaSynth/#website",
-      "url": "https://dakagoa.github.io/GoaSynth/",
+      "@id": "https://dakagoa.com/#website",
+      "url": "https://dakagoa.com/",
       "name": "DakaGoaAudio",
       "inLanguage": "en",
       "description": "DakaGoaAudio — instruments for Goa trance: GoaSynth and G-AcidBase."
     },
     {
       "@type": "SoftwareApplication",
-      "@id": "https://dakagoa.github.io/GoaSynth/goasynth/#software",
+      "@id": "https://dakagoa.com/goasynth/#software",
       "name": "GoaSynth",
       "applicationCategory": "MultimediaApplication",
       "applicationSubCategory": "Audio plugin (VST3, AU, AUv3, LV2)",
       "operatingSystem": "Windows, macOS, Linux",
       "softwareRequirements": "A VST3, AU/AUv3 or LV2 host — Ableton Live, FL Studio, Bitwig Studio, REAPER, Logic Pro, Ardour",
-      "url": "https://dakagoa.github.io/GoaSynth/goasynth/",
-      "image": "https://dakagoa.github.io/GoaSynth/assets/ui-overview.png",
+      "url": "https://dakagoa.com/goasynth/",
+      "image": "https://dakagoa.com/assets/ui-overview.png",
       "screenshot": [
-        "https://dakagoa.github.io/GoaSynth/assets/ui-overview.png",
-        "https://dakagoa.github.io/GoaSynth/assets/ai-patch-designer.png",
-        "https://dakagoa.github.io/GoaSynth/assets/preset-browser.png"
+        "https://dakagoa.com/assets/ui-overview.png",
+        "https://dakagoa.com/assets/ai-patch-designer.png",
+        "https://dakagoa.com/assets/preset-browser.png"
       ],
       "description": "A polyphonic virtual-analog synthesizer built for psychedelic trance: TB-303 squelch, seven-voice supersaws, drawn wavetables, two filters, an 8-slot mod matrix, chorus, phaser, tempo delay, reverb, master EQ and OTT, a tempo-locked 16-step trancegate and arp sequencer, nine scale tables and Scala microtuning, and an AI patch designer that runs offline or on your own Gemini/OpenAI key. 175 factory presets. Free and open source under the AGPLv3.",
       "featureList": [
@@ -82,7 +82,7 @@
       ],
       "offers": {
         "@type": "Offer",
-        "url": "https://dakagoa.github.io/GoaSynth/goasynth/#buy",
+        "url": "https://dakagoa.com/goasynth/#buy",
         "price": "0.00",
         "priceCurrency": "EUR",
         "availability": "https://schema.org/InStock",
@@ -201,6 +201,7 @@
           <li><span class="cat">Changed</span> <b>GoaSynth is free and open source (AGPLv3).</b> The licence gate, the trial clock, serials, machine IDs and the activation screen are gone from the plugin: every build runs fully from the first launch. <b>MENU &gt; About</b> now shows the version and the licence line instead of a licence state and machine ID.</li>
           <li><span class="cat">Changed</span> <b>QUALITY</b> (bottom right) is a three-way choice now — <b>OFF / 2X / 4X</b> — instead of an on/off switch, and it ships <b>on at 2X</b>: the saturating stages (DRIVE, F-DRIVE, F-FB) and wavetable playback generate their harmonics above the output Nyquist instead of folding them back, which is what the tighter leads want. 4X doubles that headroom again. Every voice renders each sub-sample through its own filter, DC-blocker, drive-feedback and vowel state, and each of those sets runs at the output rate, so the filter stays exactly where the knobs put it and a mode change mid-note hands over without a click. Noise is drawn once per output sample instead of once per sub-sample, so the NOISE knob keeps its level and colour in every mode. Projects and presets saved before this change carry the switch's raw value, so they load at 2X when they had QUALITY on and stay OFF when they had it off: an old project neither changes sound nor suddenly costs four times the oscillator CPU.</li>
         </ul>
+        <p class="release-downloads"><span class="dl-label">Download 1.7.0</span><a href="https://github.com/DakaGoa/GoaSynth/releases/download/v1.7.0/GoaSynth-1.7.0-win64.zip">ZIP package</a><span class="sep">·</span><a href="https://github.com/DakaGoa/GoaSynth/releases/download/v1.7.0/GoaSynth-Setup-1.7.0.exe">Installer</a><span class="sep">·</span><a href="https://github.com/DakaGoa/GoaSynth/releases/download/v1.7.0/SHA256SUMS.txt">SHA-256 checksums</a><span class="sep">·</span><a href="https://github.com/DakaGoa/GoaSynth/releases/tag/v1.7.0">all files</a></p>
         <h2 id="v1.6.0">What's new in 1.6.0 <span class="ver-date">4 October 2026</span></h2>
         <ul class="changelog">
           <li><span class="cat">Fixed</span> Loud passages no longer clip: the master limiter's final stage was a hard clipper at full scale, so anything hot patches pushed past it — full OTT squeeze, runaway delay feedback, MASTER at +6 — came out with squared-off, crackling peaks. The same loudness curve now ends in a true peak rider (instant attack, 80 ms release) with a soft-clip safety, holding −0.5 dB cleanly.</li>

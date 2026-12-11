@@ -1,7 +1,7 @@
 # GoaSynth 1.7.0 - checksums for the published download
 #
 # Built 11 December 2026 at 19:26, from commit a513718.
-# Site and install notes: https://dakagoa.github.io/GoaSynth/
+# Site and install notes: https://dakagoa.com/
 #
 # Check the ZIP before you install it, in the folder you downloaded it to:
 #

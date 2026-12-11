@@ -2282,7 +2282,7 @@ int main()
                     "the unreachable dialog says the feed could not be reached");
             EXPECT (res->link.isVisible(),
                     "the unreachable dialog carries the clickable download link");
-            EXPECT (res->link.getButtonText() == "https://dakagoa.github.io/GoaSynth/",
+            EXPECT (res->link.getButtonText() == "https://dakagoa.com/",
                     "the link points at the product site, got " + res->link.getButtonText());
             EXPECT (res->link.getMouseCursor() == juce::MouseCursor::PointingHandCursor,
                     "the link shows a hand cursor over its whole row");
@@ -2343,7 +2343,7 @@ int main()
             EXPECT (res->changelogLink.isVisible(),
                     "the update-available dialog carries the change-log link");
             EXPECT (res->changelogLink.getURL().toString (true)
-                        == "https://dakagoa.github.io/GoaSynth/#v1.5.0",
+                        == "https://dakagoa.com/#v1.5.0",
                     "the change-log link deep-links to the new version's notes, got "
                         + res->changelogLink.getURL().toString (true));
             EXPECT (res->cardBounds().contains (res->changelogLink.getBounds()),
@@ -2378,7 +2378,7 @@ int main()
             EXPECT (res->changelogLink.isVisible(),
                     "the up-to-date dialog still offers the change log");
             EXPECT (res->changelogLink.getURL().toString (true)
-                        == "https://dakagoa.github.io/GoaSynth/#whats-new",
+                        == "https://dakagoa.com/#whats-new",
                     "up to date, the change-log link opens the whats-new section, got "
                         + res->changelogLink.getURL().toString (true));
             EXPECT (res->cardBounds().contains (res->changelogLink.getBounds()),

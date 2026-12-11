@@ -20,7 +20,7 @@ A polyphonic virtual-analog synthesizer plugin (VST3) designed for Goa trance
 production: TB-303-style acid bass, supersaw leads, hoover stabs, FM bleeps,
 PWM pads — with tempo-synced ping-pong delay, chorus, phaser and reverb built in.
 
-**[The GoaSynth site →](https://dakagoa.github.io/GoaSynth/)** — the full feature
+**[The GoaSynth site →](https://dakagoa.com/)** — the full feature
 tour, screenshots and install steps. Free and open source (AGPLv3) for
 Windows, macOS and Linux. The site lives in [`docs/`](docs/)
 in this repository and is published from it by GitHub Pages.
@@ -398,7 +398,7 @@ containing `.goapreset` files — so it's easy to email, torrent or archive.
 ## Website
 
 The landing/documentation site lives in [`docs/`](docs/) as plain static files — no build step,
-no dependencies, no external requests. It is published at **https://dakagoa.github.io/GoaSynth/**.
+no dependencies, no external requests. It is published at **https://dakagoa.com/**.
 The site is branded **DakaGoaAudio**. Its homepage at `docs/index.html` shows the GoaSynth and
 G-AcidBase overviews, then a card grid for the four free mix tools. Clicking a plugin title, a
 screenshot or an Explore button opens the full page: `docs/goasynth/index.html` for GoaSynth,
@@ -502,9 +502,10 @@ one place a stale host stayed invisible until somebody shared a link and got a b
 default screenshot's path lives in `SITE_IMAGE` at the top of the tool. Each product page keeps
 its own `assets/` screenshot path while its host is re-rooted.
 
-The site remains at `https://dakagoa.github.io/GoaSynth/` — the GitHub Pages address of this
-repository — and the pages are the only place that address is written down. So moving to a custom
-domain is: edit the canonical links, run the tool, commit. `DocsCheck` fails if a page is left behind.
+The site lives at `https://dakagoa.com/` (a GitHub Pages custom domain, set by `docs/CNAME`;
+the old `dakagoa.github.io/GoaSynth/` addresses redirect there). The pages are the only place that
+address is written down, so moving it again is: edit the canonical links, run the tool, commit.
+`DocsCheck` fails if a page is left behind.
 
 Each product page's `SoftwareApplication` JSON-LD is re-rooted the same way, and it needs no list of
 paths: the block names its own site URL in the `WebSite` node's `url`, so the tool replaces that

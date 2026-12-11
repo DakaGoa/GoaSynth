@@ -30,6 +30,10 @@ tests and publishes the GitHub release with the notes from this file.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-11
+
+GoaSynth is free and open source now, under the AGPLv3.
+
 ### Fixed
 - **Gemini keys now work.** The cloud AI engine sent its key as `*** <key>` in the request header, so Google rejected every Gemini key; it now sends the key as-is.
 - **SUB WAVE = Sine now actually oscillates.** The sine branch read the sub oscillator's phase but never advanced it, so it emitted the same value on every sample; the DC blocker then removed that constant and the patch went silent, with the SUB LEVEL knob doing nothing. All three shapes now advance the shared phase once per sub-sample. RoundTripTest measures the pitch of each shape (against an OSC A control) rather than only asserting that audio is present, so a shape that falls silent or runs at the wrong rate fails.
@@ -40,7 +44,7 @@ tests and publishes the GitHub release with the notes from this file.
 - The CHORUS, PHASER, DELAY, REVERB, OTT, MOVEMENT and MACRO header lights are now clickable power switches. Off modules are bypassed and their controls are grayed out; turning them back on restores the same settings. Power states support host automation, presets, project recall and undo/redo. Delay and reverb tails (including shimmer) are cleared when bypassed.
 
 ### Changed
-- **GoaSynth is free and open source (AGPLv3).** The licence gate, the 24 hour trial, serials, machine IDs and the activation screen are gone from the plugin: every build runs fully from the first launch. **MENU > About** now shows the version and the licence line instead of a licence state and machine ID.
+- **GoaSynth is free and open source (AGPLv3).** The licence gate, the trial clock, serials, machine IDs and the activation screen are gone from the plugin: every build runs fully from the first launch. **MENU > About** now shows the version and the licence line instead of a licence state and machine ID.
 - **QUALITY** (bottom right) is a three-way choice now — **OFF / 2X / 4X** — instead of an on/off switch, and it ships **on at 2X**: the saturating stages (DRIVE, F-DRIVE, F-FB) and wavetable playback generate their harmonics above the output Nyquist instead of folding them back, which is what the tighter leads want. 4X doubles that headroom again. Every voice renders each sub-sample through its own filter, DC-blocker, drive-feedback and vowel state, and each of those sets runs at the output rate, so the filter stays exactly where the knobs put it and a mode change mid-note hands over without a click. Noise is drawn once per output sample instead of once per sub-sample, so the NOISE knob keeps its level and colour in every mode. Projects and presets saved before this change carry the switch's raw value, so they load at 2X when they had QUALITY on and stay OFF when they had it off: an old project neither changes sound nor suddenly costs four times the oscillator CPU.
 
 ## [1.6.0] - 2026-10-04

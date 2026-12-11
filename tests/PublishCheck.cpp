@@ -58,6 +58,7 @@ const std::set<std::string> allowlist =
     "assets/mod-pick-flash.png",
     "favicon.ico",                // the site favicon (docs/favicon.ico)
     "assets/icon_256.png",        // apple-touch-icon referenced by index.html
+    "CNAME",                      // GitHub Pages: the custom domain the site is served on
     "robots.txt",                 // crawl rules, served at the site root
     "version.json",               // the update-check feed the plugin's MENU fetches
     "sitemap.xml",                // the page list search engines read

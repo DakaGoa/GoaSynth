@@ -42,9 +42,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include "License.h"
 #include "Parameters.h"
-#include "TestMasterKey.h"   // throwaway master key for the suite (see the header)
 
 // ---- tiny assertion helpers -------------------------------------------------
 
@@ -90,27 +88,6 @@ static juce::TextButton* findButton (juce::Component* parent, const juce::String
             if (b->getButtonText() == text)
                 return b;
         if (auto* deep = findButton (c, text))
-            return deep;
-    }
-    return nullptr;
-}
-
-// First button whose tooltip starts with `prefix`. Needed for buttons whose
-// label is not usable as an identity: the trial badge reads "TRIAL 4 h 12 m"
-// while a trial runs, and is left with an EMPTY label when the synth is
-// licensed - only its tooltip is fixed, so that is what identifies it.
-static juce::Button* findButtonByTooltip (juce::Component* parent,
-                                          const juce::String& prefix)
-{
-    if (parent == nullptr)
-        return nullptr;
-    for (auto* c : parent->getChildren())
-    {
-        if (auto* b = dynamic_cast<juce::Button*> (c))
-            if (auto* tip = dynamic_cast<juce::SettableTooltipClient*> (b))
-                if (tip->getTooltip().startsWithIgnoreCase (prefix))
-                    return b;
-        if (auto* deep = findButtonByTooltip (c, prefix))
             return deep;
     }
     return nullptr;
@@ -397,17 +374,6 @@ int main()
     if (std::getenv ("GOASYNTH_BROWSER_SHOT") != nullptr)
         wantBrowserShot = true;
 
-    // License sandbox (same trick as RoundTripTest): point the license store
-    // at throwaway temp files and activate with the dev master key, so the
-    // editor builds the real synth UI instead of the activation screen.
-    const juce::File lic = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                               .getChildFile ("goasynth_overlay_test_lic.txt");
-    const juce::File led = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                               .getChildFile ("goasynth_overlay_test_led.txt");
-    const juce::File trial = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                 .getChildFile ("goasynth_overlay_test_trial.txt");
-    lic.deleteFile(); led.deleteFile(); trial.deleteFile();
-
     // juce_core has no portable setter for the process environment. On Windows
     // _putenv stores the pointer it is given rather than copying the string, so
     // the text has to outlive the call: a std::deque keeps every element's
@@ -424,9 +390,6 @@ int main()
         setenv (name, value.toRawUTF8(), 1);
        #endif
     };
-    putEnv ("GOASYNTH_LICENSE_FILE", lic.getFullPathName());
-    putEnv ("GOASYNTH_LEDGER_FILE",  led.getFullPathName());
-    putEnv ("GOASYNTH_TRIAL_FILE",   trial.getFullPathName());
 
     // Preset-bank sandbox. The browser section below saves, renames and
     // favourites presets; without this override those writes would land in the
@@ -546,17 +509,6 @@ int main()
                 "preset sandbox seeded with 3 user patches");
     }
 
-    goa::License::setTestMachineId ("2D6EFDDAA1AC30F510C8");
-    {
-        juce::String err;
-        if (! goa::License::activate (GOA_TEST_MASTER_KEY, err))
-        {
-            std::printf ("FAIL: license sandbox activation failed: %s\n",
-                         (const char*) err.toRawUTF8());
-            return 1;
-        }
-    }
-
     GoaSynthAudioProcessor proc;
     goa::ModMatrix::Values mvTest;
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
@@ -661,6 +613,95 @@ int main()
         EXPECT (pairs == 0, "no two sibling controls overlap at any window size"
                             + (firstHit.isNotEmpty() ? juce::String (": ") + firstHit
                                                      : juce::String()));
+    }
+
+    // FX lights are real buttons, wired to saved power parameters. Exercise
+    // the same mouse-down/up path as clicking the light in the plugin.
+    {
+        const char* titles[] = { "CHORUS", "PHASER", "DELAY", "REVERB", "OTT", "MOVEMENT", "MACRO" };
+        const char* controls[] = { param::chorusMix, param::phMix, param::delayMix,
+                                  param::revMix, param::ottDepth, param::drift, param::macroA };
+        for (int i = 0; i < 7; ++i)
+        {
+            goaui::Panel* panel = nullptr;
+            for (auto* child : ed->getChildren())
+                if (auto* p = dynamic_cast<goaui::Panel*> (child); p != nullptr && p->title == titles[i])
+                    panel = p;
+            EXPECT (panel != nullptr, juce::String (titles[i]) + " power panel exists");
+            if (panel == nullptr) continue;
+            auto* power = proc.apvts.getParameter (param::modulePowerIds[i]);
+            auto* ctl = findCtlByParam (ed.get(), controls[i]);
+            EXPECT (power != nullptr && ctl != nullptr, "power parameter and module control exist");
+            if (power == nullptr || ctl == nullptr) continue;
+            const float savedValue = proc.apvts.getParameter (controls[i])->getValue();
+            auto& button = panel->powerButton;
+            EXPECT (button.isVisible() && button.isEnabled()
+                        && panel->getLocalBounds().contains (button.getBounds()),
+                    "power light has a visible, reachable hit area inside its panel");
+            const auto editorPos = ed->getLocalPoint (&button, button.getLocalBounds().getCentre());
+            EXPECT (ed->getComponentAt (editorPos) == &button, "clicking the light reaches its power button");
+            auto click = [&]
+            {
+                const auto pos = button.getLocalBounds().getCentre();
+                auto up = makeRowClick (button, pos.x, pos.y, false);
+                const auto down = juce::MouseEvent (
+                    up.source, up.position, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier),
+                    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &button, &button,
+                    up.eventTime, up.position, up.eventTime, 1, false);
+                static_cast<juce::Component&> (button).mouseDown (down);
+                static_cast<juce::Component&> (button).mouseUp (up);
+            };
+            click();
+            EXPECT (power->getValue() < 0.5f && ! panel->isModuleEnabled()
+                        && ! ctl->isEnabled() && ctl->getAlpha() < 0.5f,
+                    juce::String (titles[i]) + " light bypasses and dims its controls");
+            EXPECT (proc.apvts.getParameter (controls[i])->getValue() == savedValue,
+                    "bypass preserves the knob setting");
+            if (i == 2 && std::getenv ("GOASYNTH_POWER_SHOT") != nullptr)
+            {
+                auto image = ed->createComponentSnapshot (ed->getLocalBounds(), false, 1.0f, juce::SoftwareImageType());
+                auto out = juce::File::getCurrentWorkingDirectory().getChildFile ("build/fx-delay-bypassed.png");
+                juce::FileOutputStream stream (out);
+                EXPECT (juce::PNGImageFormat().writeImageToStream (image, stream), "bypassed delay UI capture written");
+            }
+            click();
+            if (i == 2 && std::getenv ("GOASYNTH_POWER_SHOT") != nullptr)
+            {
+                auto image = ed->createComponentSnapshot (ed->getLocalBounds(), false, 1.0f, juce::SoftwareImageType());
+                auto out = juce::File::getCurrentWorkingDirectory().getChildFile ("build/fx-delay-enabled.png");
+                juce::FileOutputStream stream (out);
+                EXPECT (juce::PNGImageFormat().writeImageToStream (image, stream), "enabled delay UI capture written");
+            }
+            EXPECT (power->getValue() > 0.5f && panel->isModuleEnabled() && ctl->isEnabled()
+                        && ctl->getAlpha() == 1.0f, "second click restores the module");
+            power->setValueNotifyingHost (0.0f);
+            EXPECT (! panel->isModuleEnabled() && ! ctl->isEnabled(), "host automation updates the power light");
+            power->setValueNotifyingHost (1.0f);
+        }
+        // A power click joins the existing patch undo/redo history.
+        auto* macroPower = proc.apvts.getParameter (param::macroEnabled);
+        if (auto* undo = findButton (ed.get(), "UNDO")) press (*undo);
+        EXPECT (macroPower->getValue() < 0.5f, "undo restores the previous macro power state");
+        if (auto* redo = findButton (ed.get(), "REDO")) press (*redo);
+        EXPECT (macroPower->getValue() > 0.5f, "redo restores the enabled macro state");
+        // Theme changes must not relight a bypassed module or re-enable it.
+        const auto originalTheme = goaui::activeTheme;
+        auto* delayPower = proc.apvts.getParameter (param::delayEnabled);
+        auto* delayMix = findCtlByParam (ed.get(), param::delayMix);
+        delayPower->setValueNotifyingHost (0.0f);
+        for (int theme = 0; theme < goaui::themeCount; ++theme)
+        {
+            goaui::setTheme (goaui::themeFromIndex (theme), ed.get());
+            EXPECT (! delayMix->isEnabled() && delayMix->getAlpha() < 0.5f,
+                    "theme change preserves bypass and dimmed controls");
+            const auto disabledArrow = dynamic_cast<goaui::Ctl*> (
+                findCtlByParam (ed.get(), param::delaySync))->combo.findColour (juce::ComboBox::arrowColourId);
+            EXPECT (disabledArrow.getSaturation() < 0.01f, "disabled controls remain gray in every theme");
+        }
+        goaui::setTheme (originalTheme, ed.get());
+        // Restore every power parameter for the remainder of the UI suite.
+        for (const auto* id : param::modulePowerIds)
+            proc.apvts.getParameter (id)->setValueNotifyingHost (1.0f);
     }
 
     // Optional full-UI capture for the docs site, at the default window size
@@ -1845,46 +1886,6 @@ int main()
         }
     }
 
-    // ---- licence / activation screen ---------------------------------------
-    // The one overlay with no ordinary header button: it is forced full-screen
-    // when unlicensed and "peeked" from the trial badge otherwise. This session
-    // is activated, so the badge is hidden - but its onClick is the real open
-    // path, so drive that handler exactly as a user click would.
-    {
-        auto* licence = findDescendant<goaui::LicenseOverlay> (ed.get());
-        auto* badge = findButtonByTooltip (ed.get(), "Time left in your trial");
-        EXPECT (licence != nullptr && badge != nullptr,
-                "licence overlay + trial badge found");
-        if (licence != nullptr && badge != nullptr)
-        {
-            press (*badge);
-            expectOnScreen (*licence, "licence overlay on screen");
-            expectChildLaidOut (*licence, "licence controls laid out");
-            {
-                juce::String hit;
-                const int pairs = countOverlaps (*ed, "licence open", hit);
-                std::printf ("[layout] licence screen open -> %d overlapping sibling pair(s)"
-                             " across %d components\n", pairs, countVisibleNodes (*licence));
-                EXPECT (pairs == 0, "no overlap inside the licence screen"
-                                    + (hit.isNotEmpty() ? juce::String (": ") + hit
-                                                        : juce::String()));
-            }
-
-            // A peek (allowClose = true) must show its × and that × must close
-            // it - otherwise the user is stuck on the activation screen.
-            if (auto* x = findButton (licence, "\u00d7"))
-            {
-                EXPECT (x->isVisible(), "licence peek shows its close button");
-                press (*x);
-                EXPECT (! licence->isVisible(), "licence peek closes via \u00d7");
-            }
-            else
-            {
-                EXPECT (false, "licence peek close button found");
-            }
-        }
-    }
-
     // ---- unit-map sweep: every knob's parameter must format with a known
     // unit (or be a combo, which shows its selection text). Driven by the
     // controls the editor actually builds, so new knobs join automatically.
@@ -1915,7 +1916,7 @@ int main()
                         const juce::String compact =
                             goaui::liveValueText (proc.apvts, ctl->paramId, true);
                         static const char* units[] = { "Hz", "ms", "ct", "dB",
-                                                       "s", "%", "oct" };
+                                                       "s", "%", "oct", "deg" };
                         bool ok = compact.isNotEmpty();
                         if (ok)
                         {
@@ -1997,6 +1998,13 @@ int main()
         const juce::String pw = readFull (param::pulseWidth);
         EXPECT (pw.endsWith ("%"), "pulse width reads as a percentage (got \"" + pw + "\")");
 
+        // Start phase is in degrees, not a 0..1 amount. Before the readout rule
+        // existed it fell through to the percentage fallback, so 90 degrees
+        // displayed as "9000 %". All three oscillators share one rule.
+        set01 (param::subPhase, 0.25f);        // range is 0..360, so 0.25 -> 90 deg
+        const juce::String ph = readFull (param::subPhase);
+        EXPECT (ph == "90 deg", "start phase reads in degrees (got \"" + ph + "\")");
+
         // Put the EQ back to a bypass state so later phases see a neutral patch.
         set01 (param::eqLow, 0.5f);            // 0 dB is the middle of -15..+15
         set01 (param::eqHigh, 0.5f);
@@ -2004,6 +2012,8 @@ int main()
                                      ->getDefaultValue());
         set01 (param::pulseWidth, proc.apvts.getParameter (param::pulseWidth)
                                       ->getDefaultValue());
+        set01 (param::subPhase, proc.apvts.getParameter (param::subPhase)
+                                    ->getDefaultValue());
     }
 
     // ---- extremes sweep: drive every knob to its min and max and check the
@@ -2116,8 +2126,7 @@ int main()
                     || dynamic_cast<goaui::SavePresetOverlay*> (ch) != nullptr
                     || dynamic_cast<goaui::PresetBrowserOverlay*> (ch) != nullptr
                     || dynamic_cast<goaui::AboutOverlay*> (ch) != nullptr
-                    || dynamic_cast<goaui::UpdateResultOverlay*> (ch) != nullptr
-                    || dynamic_cast<goaui::LicenseOverlay*> (ch) != nullptr)
+                    || dynamic_cast<goaui::UpdateResultOverlay*> (ch) != nullptr)
                     continue;
 
                 if (ch->isVisible() && ch->getWidth() > 0 && ch->getHeight() > 0)
@@ -2202,8 +2211,7 @@ int main()
                     return true;
             return false;
         };
-        const bool aboutOk = anyLabelReads (ed.get(), "VERSION " + ver)
-                             && anyButtonReads (ed.get(), "COPY");
+        const bool aboutOk = anyLabelReads (ed.get(), "VERSION " + ver);
         EXPECT (aboutOk, "About overlay shows the build version (VERSION " + ver + ")");
 
         // And the card must lay out on open, like every other overlay.
@@ -2228,9 +2236,8 @@ int main()
             about->setBounds (edr->getLocalBounds());
             about->setVisible (true);
             about->resized();
-            const bool aboutLaid = about->copyBtn.getWidth() > 20
-                                   && about->verLine.getWidth() > 100
-                                   && about->idValue.getHeight() > 10;
+            const bool aboutLaid = about->verLine.getWidth() > 100
+                                   && about->siteLine.getHeight() > 10;
             EXPECT (aboutLaid, "About card lays out on open");
             // The X must sit ON the card where the eye looks for it: the old
             // window-corner placement read as "no close button at all".
@@ -2275,7 +2282,7 @@ int main()
                     "the unreachable dialog says the feed could not be reached");
             EXPECT (res->link.isVisible(),
                     "the unreachable dialog carries the clickable download link");
-            EXPECT (res->link.getButtonText() == "https://y4m4.github.io/GoaSynth/",
+            EXPECT (res->link.getButtonText() == "https://dakagoa.github.io/GoaSynth/",
                     "the link points at the product site, got " + res->link.getButtonText());
             EXPECT (res->link.getMouseCursor() == juce::MouseCursor::PointingHandCursor,
                     "the link shows a hand cursor over its whole row");
@@ -2330,13 +2337,13 @@ int main()
                     "the update dialog names the installer file on the row, got "
                         + res->link.getButtonText());
             EXPECT (res->link.getURL().toString (true)
-                        == "https://github.com/Y4m4/GoaSynth/releases/download/v1.5.0/GoaSynth-Setup-1.5.0.exe",
+                        == "https://github.com/DakaGoa/GoaSynth/releases/download/v1.5.0/GoaSynth-Setup-1.5.0.exe",
                     "the update dialog links the new version's installer asset directly, got "
                         + res->link.getURL().toString (true));
             EXPECT (res->changelogLink.isVisible(),
                     "the update-available dialog carries the change-log link");
             EXPECT (res->changelogLink.getURL().toString (true)
-                        == "https://y4m4.github.io/GoaSynth/#v1.5.0",
+                        == "https://dakagoa.github.io/GoaSynth/#v1.5.0",
                     "the change-log link deep-links to the new version's notes, got "
                         + res->changelogLink.getURL().toString (true));
             EXPECT (res->cardBounds().contains (res->changelogLink.getBounds()),
@@ -2371,7 +2378,7 @@ int main()
             EXPECT (res->changelogLink.isVisible(),
                     "the up-to-date dialog still offers the change log");
             EXPECT (res->changelogLink.getURL().toString (true)
-                        == "https://y4m4.github.io/GoaSynth/#whats-new",
+                        == "https://dakagoa.github.io/GoaSynth/#whats-new",
                     "up to date, the change-log link opens the whats-new section, got "
                         + res->changelogLink.getURL().toString (true));
             EXPECT (res->cardBounds().contains (res->changelogLink.getBounds()),

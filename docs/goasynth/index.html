@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GoaSynth — Goa Trance VST3 Synthesizer · €15 | DakaGoaAudio</title>
-<meta name="description" content="GoaSynth is a VST3 synthesizer built for Goa trance: 303 acid, supersaw leads, hoover stabs, FM bleeps, tempo-locked trancegate and arp, OTT multiband squeeze and an AI patch designer that runs offline or with your own Gemini/OpenAI key. 175 factory presets, a 24-hour full trial, €15 one-time with offline serial activation.">
+<title>GoaSynth — free Goa trance VST3 synthesizer | DakaGoaAudio</title>
+<meta name="description" content="GoaSynth is a VST3 synthesizer built for Goa trance: 303 acid, supersaw leads, hoover stabs, FM bleeps, tempo-locked trancegate and arp, OTT multiband squeeze and an AI patch designer that runs offline or with your own Gemini/OpenAI key. 175 factory presets. Free and open source under the AGPLv3, with no account and no activation.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 
 <!-- One canonical spelling of the site's address. The og:url, the og:image and
@@ -20,7 +20,7 @@
 <meta property="og:url" content="https://dakagoa.github.io/GoaSynth/goasynth/">
 <meta property="og:locale" content="en">
 <meta property="og:title" content="GoaSynth — Goa Trance VST3 Synthesizer">
-<meta property="og:description" content="303 acid, supersaws, trancegate and arp locked to the transport, OTT, an AI patch designer that runs offline or on your own API key, and a 24-hour full trial. €15 one-time for Windows, macOS and Linux, activated offline.">
+<meta property="og:description" content="303 acid, supersaws, trancegate and arp locked to the transport, OTT, an AI patch designer that runs offline or on your own API key, and a tempo-locked trancegate. Free and open source for Windows, macOS and Linux.">
 <meta property="og:image" content="https://dakagoa.github.io/GoaSynth/assets/ui-overview.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1120">
@@ -28,7 +28,7 @@
 <meta property="og:image:alt" content="The GoaSynth interface in its UV GOA skin: two oscillators, two filters, envelopes and LFOs, the FX row with OTT, and the trancegate, arp and keyboard strips.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="GoaSynth — Goa Trance VST3 Synthesizer">
-<meta name="twitter:description" content="303 acid, supersaws, a tempo-locked trancegate and arp, OTT, and an AI patch designer that runs offline. 175 presets, a 24-hour full trial, €15 one-time.">
+<meta name="twitter:description" content="303 acid, supersaws, a tempo-locked trancegate and arp, OTT, and an AI patch designer that runs offline. 175 presets, free and open source.">
 <meta name="twitter:image" content="https://dakagoa.github.io/GoaSynth/assets/ui-overview.png">
 <meta name="twitter:image:alt" content="The GoaSynth interface in its UV GOA skin.">
 <meta name="theme-color" content="#0b0714">
@@ -37,14 +37,10 @@
 <link rel="stylesheet" href="../styles.css">
 
 <!-- Structured data, so a crawler reads the product instead of guessing it from
-     prose. Facts here are the ones the visible page states: the price, the
-     platforms, the price currency. There is no aggregateRating here and there
-     is not meant to be one until real buyer reviews back it — inventing stars a
-     plugin has not earned is a rich-result penalty, not a shortcut.
-     tools/make-reviews.py adds the rating, and the reviews section it belongs
-     to, once there is a store of consented reviews behind it; see
-     Fulfil/REVIEWS.md. Check the block with the Rich Results Test after
-     deploying; a typo here costs a rich result and nothing else. -->
+     prose. Facts here are the ones the visible page states: the free price,
+     the platforms and the currency. There is no aggregateRating: inventing stars
+     a plugin has not earned is a rich-result penalty. Check the block with the
+     Rich Results Test after deploying. -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -72,7 +68,7 @@
         "https://dakagoa.github.io/GoaSynth/assets/ai-patch-designer.png",
         "https://dakagoa.github.io/GoaSynth/assets/preset-browser.png"
       ],
-      "description": "A polyphonic virtual-analog synthesizer built for psychedelic trance: TB-303 squelch, seven-voice supersaws, drawn wavetables, two filters, an 8-slot mod matrix, chorus, phaser, tempo delay, reverb, master EQ and OTT, a tempo-locked 16-step trancegate and arp sequencer, nine scale tables and Scala microtuning, and an AI patch designer that runs offline or on your own Gemini/OpenAI key. 175 factory presets and a 24-hour full trial.",
+      "description": "A polyphonic virtual-analog synthesizer built for psychedelic trance: TB-303 squelch, seven-voice supersaws, drawn wavetables, two filters, an 8-slot mod matrix, chorus, phaser, tempo delay, reverb, master EQ and OTT, a tempo-locked 16-step trancegate and arp sequencer, nine scale tables and Scala microtuning, and an AI patch designer that runs offline or on your own Gemini/OpenAI key. 175 factory presets. Free and open source under the AGPLv3.",
       "featureList": [
         "Two oscillators with drawn 8-frame wavetables and WAV import",
         "Unison up to seven voices, FM, hard sync and ring mod",
@@ -87,10 +83,10 @@
       "offers": {
         "@type": "Offer",
         "url": "https://dakagoa.github.io/GoaSynth/goasynth/#buy",
-        "price": "15.00",
+        "price": "0.00",
         "priceCurrency": "EUR",
         "availability": "https://schema.org/InStock",
-        "description": "One-time personal licence covering Windows, macOS and Linux builds, all 175 presets and updates for the whole 1.x line."
+        "description": "Free download of the Windows, macOS and Linux builds, all 175 presets, under the AGPLv3."
       }
     }
   ]
@@ -106,7 +102,7 @@
   <canvas class="tunnel" id="tunnel"></canvas>
 </div>
 
-<header class="topbar" id="topbar">
+<header class="topbar topbar-wide" id="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="../" aria-label="DakaGoaAudio home">
       <span class="brand-mark" aria-hidden="true">
@@ -127,18 +123,19 @@
       <a href="#sequencers">Sequencers</a>
       <a href="#tuning">Tuning</a>
       <a href="#ai">AI Patch</a>
-      <a href="#presets">Presets</a>
-      <a href="#buy">Pricing</a>
-      <a href="#themes">Themes</a>
+      <a href="#buy">Free</a>
       <a href="#install">Install</a>
-      <a href="#play">Play</a>
       <a href="#faq">FAQ</a>
-      <a href="#contrib">Contributing</a>
+      <a href="../goasynth/">GoaSynth</a>
       <a href="../gacidbase/">G-AcidBase</a>
+      <a href="../gsidechain/">G-Sidechain</a>
+      <a href="../gkickhealer/">G-KickHealer</a>
+      <a href="../gmaster/">G-Master</a>
+      <a href="../gaether/">G-Aether</a>
     </nav>
     <div class="topbar-actions">
       <a class="btn btn-ghost" data-link="releases" href="#" target="_blank" rel="noopener">Download</a>
-      <a class="btn btn-primary" data-link="buy" href="#buy">Buy <span data-price>€15</span></a>
+      <a class="btn btn-primary" data-link="download" href="#install">Download free</a>
       <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="nav">
         <span></span><span></span><span></span>
       </button>
@@ -152,7 +149,7 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="dot"></span> VST3 + AU · Windows · macOS · Linux · <b><span data-price>€15</span> one-time</b></p>
+        <p class="eyebrow"><span class="dot"></span> VST3 + AU · Windows · macOS · Linux · <b>free, no account</b></p>
         <h1>
           <span class="grad">GOA</span> SYNTH
           <small>Everything a Goa trance track needs in one window.</small>
@@ -164,14 +161,14 @@
           AI patch designer right in the header — offline by default, or your own Gemini/OpenAI key.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary btn-lg" data-link="buy" href="#buy">Buy GoaSynth — <span data-price>€15</span></a>
-          <a class="btn btn-outline btn-lg" data-link="download" href="#install">Already bought it? Install</a>
+          <a class="btn btn-primary btn-lg" data-link="download" href="#install">Download GoaSynth</a>
+          <a class="btn btn-outline btn-lg" data-link="repo" href="https://github.com/DakaGoa/GoaSynth">Source on GitHub</a>
         </div>
         <ul class="stat-strip">
-          <li><b data-price>€15</b><span>one-time licence</span></li>
+          <li><b>Free</b><span>AGPLv3 source</span></li>
           <li><b>175</b><span>factory presets</span></li>
           <li><b>150+</b><span>automatable params</span></li>
-          <li><b>24 h</b><span>full trial, no account</span></li>
+          <li><b>0</b><span>accounts, serials, telemetry</span></li>
         </ul>
       </div>
 
@@ -217,6 +214,7 @@
         </ul>
         <h2 id="v1.3.0">What's new in 1.3.0 <span class="ver-date">1 October 2026</span></h2>
         <ul class="changelog">
+          <li><span class="cat">Changed</span> Oversampling now folds its sub-samples back to the output rate through a windowed-sinc decimation FIR instead of a plain box average. A box filter's first null sits at the *oversampled* Nyquist and it is already back at roughly 0 dB at the baseband Nyquist, so harmonics the higher internal rate rendered correctly folded back into the audible band almost intact: on ClipTest's saw alias probe 2X and 4X measured 4-11 dB *above* OFF, and more oversampling was worse than less. With the FIR in place, 2X and 4X sit 4-42 dB *below* OFF on that same probe — pooled over C5-C8 plus a wide-open C8, 2X drops the alias energy 26.7 dB and 4X 27.1 dB under OFF's. The one case 2X does not win is C7, where OFF is already on the probe's own ~-71 dB floor and 2X lands within about 1 dB of it; 4X still takes that case over 15 dB down. The per-voice cost still scales with the factor.</li>
           <li><span class="cat">Changed</span> The <b>FILTER</b> panel was rearranged into a 3×2 knob grid (CUTOFF / RESO / KEY over DRIVE / F-DRIVE / F-FB) with evenly normalized gaps — bigger knobs, no cramped rows.</li>
         </ul>
         <h2 id="v1.2.0">What's new in 1.2.0 <span class="ver-date">30 September 2026</span></h2>
@@ -224,7 +222,7 @@
                   This update is about housekeeping you can feel: a header MENU with an About card and an update check.
         </p>
         <ul class="changelog">
-          <li><span class="cat">Added</span> A <b>MENU</b> dropdown in the header: <b>About</b> shows the running version, your licence state and machine ID (one click to copy), and <b>Check for updates</b> fetches a tiny version feed once — anonymous, no account, no telemetry. Offline? It says so.</li>
+          <li><span class="cat">Added</span> A <b>MENU</b> dropdown in the header: <b>About</b> shows the running version, the running version and the free build, and <b>Check for updates</b> fetches a tiny version feed once — anonymous, no account, no telemetry. Offline? It says so.</li>
         </ul>
         <h2 id="v1.1.0">What's new in 1.1.0 <span class="ver-date">28 September 2026</span></h2>
         <p class="section-lede">
@@ -313,12 +311,11 @@
         </article>
         <article class="card">
           <div class="card-icon ic-uv">⌗</div>
-          <h3>Into the host, and a licence that travels</h3>
+          <h3>Into the host, and free to keep</h3>
           <p>The factory bank is exposed to your DAW's <b>program list</b>, the arp can <b>send its
              notes out</b> as MIDI to record or drive another instrument, and this release adds
-             <b>AU / AUv3</b> on macOS and <b>LV2</b> on Linux next to VST3. A pasted serial tolerates
-             cosmetic dashes, <code>.goalicense</code> files carry the buyer's name, and an instance
-             whose 24-hour trial runs out mid-session locks itself instead of waiting for a repaint.</p>
+<b>AU / AUv3</b> on macOS and <b>LV2</b> on Linux next to VST3. The build you download is the one you use:
+             no serial, no machine ID, no activation and no trial clock.</p>
         </article>
       </div>
 
@@ -443,109 +440,29 @@
   <section class="section" id="buy">
     <div class="wrap">
       <header class="section-head">
-        <p class="kicker">Pricing</p>
-        <h2>One price. The whole instrument.</h2>
+        <p class="kicker">Free</p>
+        <h2>Free to download. Free to use.</h2>
         <p class="section-lede">
-          GoaSynth is a paid plugin: <b><span data-price>€15</span>, once</b> — no subscription, no tiers,
-          no preset store. That covers the built VST3 for Windows, macOS and Linux, the complete
-          175-preset factory bank, every effect and sequencer in this page, and all updates for the
-          whole 1.x line. Download it first and use it free for <b>24 hours</b> — full features, no
-          account, nothing to cancel.
+          GoaSynth costs nothing. There is no trial clock, no serial, no activation and no account:
+          download the build, open it in your DAW and play. Everything described on this page is in
+          the download — all 175 presets, every effect and both sequencers.
         </p>
       </header>
 
-      <div class="price-grid">
-        <article class="price-card">
-          <span class="price-badge">Full licence</span>
-          <p class="price-tag"><b data-price>€15</b><span data-price-note>one-time · VAT included where applicable</span></p>
-          <p class="price-tag-note">Personal licence for one user. Everything is in the box — there is no
-             "pro" version waiting behind another payment.</p>
-
-          <ul class="price-list">
-            <li><b>A 24-hour full trial</b> to try it before you pay — every feature, no account</li>
-            <li><b>VST3 builds for Windows, macOS and Linux</b> — the same engine on all three, plus
-                <b>AU / AUv3 for Logic</b> on macOS and <b>LV2</b> on Linux</li>
-            <li><b>A licence serial signed for your machine</b>, delivered as a <code>.goalicense</code>
-                file. One serial per computer, three machines per licence, activated fully offline</li>
-            <li><b>175 factory presets</b> across nine families, plus the AI patch designer
-                (offline by default, or your own Gemini / OpenAI key)</li>
-            <li><b>Every feature on this page</b>: dual drawing oscillators, two filters with SERIAL / PARALLEL / SPLIT,
-                8-slot mod matrix, full FX chain with OTT, trancegate and arp sequencers</li>
-            <li><b>All six skins</b> and the animated swirl background</li>
-            <li><b>Commercial use</b> — releases, live sets, client work and sample packs, with no royalties</li>
-            <li><b>Free updates</b> for the entire 1.x line</li>
-            <li><b>14-day refund</b>, no questions asked</li>
-          </ul>
-
-          <div class="cta-row">
-            <a class="btn btn-primary btn-lg" data-link="buy" href="#buy">Buy now — <span data-price>€15</span></a>
-            <a class="btn btn-outline btn-lg" data-link="download" href="#install">Install &amp; first steps</a>
-          </div>
-
-          <p class="fine" data-when="checkout">
-            Card, Apple&nbsp;Pay and PayPal are handled by <span data-store-name>our checkout provider</span>,
-            who acts as merchant of record — they process the payment, issue the receipt and look after VAT,
-            and we never see or store your card details. Prices are shown in euros; the receipt and download
-            link arrive by email within a minute of payment.
-          </p>
-          <p class="fine" data-when="email">
-            Store checkout is still being set up, so orders are taken by email for now: download the trial
-            build, copy your <b>machine ID</b> from the activation screen, and
-            <a data-link="contact" href="#buy">write to us</a> with it. You'll get a proper invoice (card,
-            bank transfer or PayPal) plus your serial and the download link — usually the same day. The
-            licence, the 14-day refund and everything else on this page apply exactly as written.
-          </p>
-          <p class="fine" data-when="none">
-            The checkout is being wired up right now. The licence is <span data-price>€15</span> one-time, the
-            terms below are final, and refunds run for 14 days — nothing about the offer is still in flux,
-            only the payment page.
-          </p>
-          <p class="fine" data-when-machineid>
-            Checkout asks for your <b>machine ID</b> — the 20-character code on the plugin's activation
-            screen, with a copy button beside it — because that is the machine your serial is signed for.
-            Install the build first and it is already there, along with your 24-hour trial.
-          </p>
-        </article>
-
-        <div class="buy-side">
-          <div class="panel panel-accent">
-            <h4>What happens after you order</h4>
-            <ol class="steps tight">
-              <li>Install the build first — no purchase needed. GoaSynth starts with a
-                  <b>24-hour full trial</b>, and the activation screen already shows your
-                  <b>machine ID</b> (20 characters, one copy button).</li>
-              <li>Checkout asks for that machine ID. It is what your serial gets signed against, so one
-                  serial unlocks one computer — keys can't be shared around, and nothing is ever checked
-                  against a server.</li>
-              <li>Your receipt arrives by email with the download page for the Windows, macOS and Linux
-                  builds, and we send a <b>.goalicense</b> file signed for your machine — double-click it,
-                  or press IMPORT on the activation screen, and the plugin unlocks for good.</li>
-              <li>Keep that email. It is your re-download link, your order reference and your proof of
-                  licence — there is no account to log into.</li>
-            </ol>
-          </div>
-
-          <div class="panel">
-            <h4>Not a customer? Build it from source</h4>
-            <p>The source is public under the <b>AGPLv3</b>, so if you have a compiler and an afternoon you
-               can build GoaSynth for nothing — that is a deliberate choice, not a loophole. The licence
-               gate comes with the code, though: a fresh checkout carries a placeholder key header that
-               rejects every serial, so a self-build means running the keygen's <code>--init</code> once to
-               create your own keypair and rebuilding. Anyone may do that under the AGPLv3. What you're
-               paying for is the finished thing: tested builds for three platforms, the preset bank,
-               updates, and a person to email when a DAW misbehaves.</p>
-          </div>
-
-          <div class="panel">
-            <h4>Who it's for</h4>
-            <p>Producers making psy-trance, Goa, acid, forest and full-on — and anyone who wants 303
-               squelch, supersaws and a tempo-locked gate without wiring six plugins together. If your
-               mixer already sounds the way you want, you still only need one window to get there.</p>
-          </div>
+      <div class="panel panel-accent">
+        <h4>Get the build</h4>
+        <p>The Windows, macOS and Linux builds and the standalone app are on the
+           <a data-link="releases" href="#">releases page</a>. The complete source is public under the
+           AGPLv3, so you can also build it yourself.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary btn-lg" data-link="releases" href="#">Download GoaSynth</a>
+          <a class="btn btn-outline btn-lg" data-link="repo" href="#">Source on GitHub</a>
         </div>
-      </div>      <p class="note">
-        <span data-contact-wrap>Not sure it fits your setup? <a data-link="contact" href="#buy">Ask first</a> —
-        a question costs nothing. </span>A full refund is available for 14 days after purchase.
+      </div>
+
+      <p class="note">
+        No account, no email, no phone-home. If you like it, tell someone; if a DAW misbehaves,
+        open an issue on the repository.
       </p>
     </div>
   </section>
@@ -1291,14 +1208,14 @@
         <div><dt>Keyboard</dt><dd>Built-in on-screen keyboard with OCT− / OCT+ octave buttons and PANIC (all notes off)</dd></div>
         <div><dt>AI engines</dt><dd>LOCAL (offline, default) · GEMINI · OPENAI-compatible · CUSTOM base URL (Ollama, LM Studio…)</dd></div>
         <div><dt>Networking</dt><dd>Off unless you enable a cloud AI engine — then only your prompt and a parameter table go to the provider whose key you configured. No telemetry, no update checks, no accounts</dd></div>
-        <div><dt>Activation</dt><dd>Offline serial signed for your machine ID (20 hex characters). No account, no dongle, no server check; one serial per computer</dd></div>
-        <div><dt>Trial</dt><dd>24 hours, full features, stamped once per machine</dd></div>
-        <div><dt>Licence files</dt><dd><code>%APPDATA%/GoaSynth/License/license.txt</code>, with the shared ledger and trial stamp under <code>C:\Users\Public\Documents\GoaSynth\License</code></dd></div>
+        <div><dt>Activation</dt><dd>None. Every build runs at full strength from the first launch</dd></div>
+        <div><dt>Trial</dt><dd>None — there is no trial clock and no unlicensed mode.</dd></div>
+        <div><dt>Licence</dt><dd>GNU Affero General Public License v3.0 (AGPLv3) — source on GitHub</dd></div>
         <div><dt>Analog &amp; quality</dt><dd>Tape-style wow and flutter (ANALOG), and a QUALITY switch that renders the oscillator and filter path at 2× oversampling</dd></div>
         <div><dt>Interface</dt><dd>Resizable window, 100 / 125 / 150 / 175 / 200 % zoom, remembered per user</dd></div>
         <div><dt>Built with</dt><dd>JUCE 8, CMake 3.22+, C++17</dd></div>
-        <div><dt>Price</dt><dd><span data-price>€15</span> <span data-price-note>one-time · VAT included where applicable</span></dd></div>
-        <div><dt>Licence</dt><dd>Buyers get a paid binary licence; the source stays public under AGPLv3</dd></div>
+        <div><dt>Price</dt><dd>Free</dd></div>
+        <div><dt>Licence</dt><dd>GNU Affero General Public License v3.0 (AGPLv3) — source and builds. The <a href="../legal/eula.html">Licence Agreement</a> is the free licence for the builds.</dd></div>
       </dl>
     </div>
   </section>
@@ -1311,11 +1228,8 @@
         <h2>From download to first acid line in two minutes</h2>
       </header>
 
-      <p class="note" data-until-download><b>The download link is not live yet.</b> The store that hosts the
-        build is still being wired up, so there is nothing to grab on this page today: when it is ready the
-        build comes with your purchase email, and the receipt carries the download page. The complete source
-        is already public under the AGPLv3 if you would rather build it now — the steps at the bottom of this
-        section show how.</p>
+      <p class="note"><b>Nothing to activate.</b> The build runs at full strength from the first
+        launch: no serial, no machine ID, no trial clock. Install it, rescan plugins in your DAW and play. The build you download is the one you use.
 
       <div class="os-tabs" id="osTabs">
         <button class="os-tab is-active" data-os="win">
@@ -1331,7 +1245,7 @@
 
       <div class="os-panel" data-os-panel="win">
         <ol class="steps">
-          <li>Grab the Windows build from the download page linked in your purchase email.
+          <li>Grab the Windows build from the <a data-link="releases" href="#">releases page</a>.
             <button class="copy" data-copy-target="dlWin">Copy link</button></li>
           <li>Unzip and double-click the <code>GoaSynth-Setup-&lt;version&gt;.exe</code> installer, then choose where the plugin goes:
             <button class="copy" data-copy="C:\Program Files\Common Files\VST3\">Copy path</button>
@@ -1345,7 +1259,7 @@
 
       <div class="os-panel" data-os-panel="mac" hidden>
         <ol class="steps">
-          <li>Grab the macOS build from the download page linked in your purchase email.
+          <li>Grab the macOS build from the <a data-link="releases" href="#">releases page</a>.
             <button class="copy" data-copy-target="dlMac">Copy link</button></li>
           <li>Copy <code>GoaSynth.vst3</code> to:
             <button class="copy" data-copy="/Library/Audio/Plug-Ins/VST3/">Copy path</button>
@@ -1358,31 +1272,13 @@
 
       <div class="os-panel" data-os-panel="lin" hidden>
         <ol class="steps">
-          <li>Grab the Linux build from the download page linked in your purchase email.
+          <li>Grab the Linux build from the <a data-link="releases" href="#">releases page</a>.
             <button class="copy" data-copy-target="dlLin">Copy link</button></li>
           <li>Copy <code>GoaSynth.vst3</code> to the per-user bundle folder:
             <button class="copy" data-copy="~/.vst3/">Copy path</button>
             <code class="path">~/.vst3/</code>
           </li>
           <li>Rescan plugins in your DAW (Bitwig, Reaper, Qtractor, Ardour via a VST3 host…).</li>
-        </ol>
-      </div>
-
-      <div class="panel panel-accent">
-        <h4>Activate — offline, one serial</h4>
-        <ol class="steps tight">
-          <li>Open GoaSynth in your DAW. Unlicensed it shows the activation screen with your
-              <b>MACHINE ID</b> (20 characters, with a copy button), and the synth runs <b>fully for
-              24 hours</b> from first launch so you can try everything before paying.</li>
-          <li>Send that ID to us — checkout has a field for it. We sign a serial against it and email you a
-              <code>.goalicense</code> file.</li>
-          <li>Double-click the file (Windows opens it with the bundled GoaSynth license helper), or press
-              <b>IMPORT</b> on the activation screen and pick it — you can also drag the file straight onto
-              the plugin window. You can paste the plain serial instead if you prefer — a file and its
-              serial are interchangeable.</li>
-          <li>That's it. The serial unlocks this computer and stays unlocked with no server to reach, no
-              dongle and no login. Reinstalled Windows or changed hardware? The machine ID changes — email
-              us, we release the old binding and issue a fresh serial, free.</li>
         </ol>
       </div>
 
@@ -1399,17 +1295,10 @@ cmake --build build --config Release --target GoaSynth_VST3 --parallel</code></p
         <p class="fine">The plugin lands at
           <code>build/GoaSynth_artefacts/Release/VST3/GoaSynth.vst3</code>. On macOS/Linux use your
           platform's generator instead of the Visual Studio one. A <code>RoundTripTest</code> target checks that
-          every parameter and both drawn waves serialise and reload identically. The licence gate ships with
-          that source: <code>Source/LicenseKeys.h</code> is generated by <code>GoaSynthKeygen --init</code>,
-          so a fresh checkout carries a placeholder header that rejects every serial — building it yourself
-          means creating your own keypair once and rebuilding. The AGPLv3 allows exactly that; the
-          <span data-price>€15</span> buys the finished builds, the support and the updates.</p>
+          every parameter and both drawn waves serialise and reload identically. There is no licence gate to
+          remove: the source builds the same plugin the release ships, with no serial and nothing to switch on.</p>
       </div>
 
-      <p class="note"><b>Activation is offline, and it binds to one computer at a time.</b> A serial is an
-        RSA signature over your machine ID, so it never phones home — but it also can't be passed around,
-        and a Windows reinstall or a hardware change moves the ID. Email us and we release the old binding
-        and issue a fresh serial, free; you are never locked out of hardware you own.</p>
     </div>
   </section>
 
@@ -1525,47 +1414,33 @@ cmake --build build --config Release --target GoaSynth_VST3 --parallel</code></p
     <div class="wrap">
       <header class="section-head">
         <p class="kicker">Licence</p>
-        <h2>Paid builds, public source</h2>
+        <h2>Free software, public source</h2>
         <p class="section-lede">
-          Two things are true at once: the binaries cost <b><span data-price>€15</span></b>, and the code is
-          open. That's intentional — and no part of the licence locks your music or your copy of the plugin.
+          GoaSynth is free software under the <b>GNU Affero General Public License v3.0</b>. Read the
+          source, change it, build it and pass it on under the same licence.
         </p>
       </header>
       <div class="two-col">
         <article class="deep">
-          <h3>What your purchase covers</h3>
-          <p>Paying for GoaSynth buys a personal licence to the built plugin: use it in commercial releases,
-             live sets, remixes, sample packs and client work, forever. There are no per-track fees, no
-             royalties, and nothing in the licence claims any rights over the music you make with it.</p>
-          <dl class="kv">
-            <dt>Seats</dt><dd>Up to three machines you personally use — studio, laptop, spare. One serial per computer, issued free on request</dd>
-            <dt>Bands &amp; studios</dt><dd>One licence per user; a second seat for a bandmate is a second licence</dd>
-            <dt>Updates</dt><dd>Free for the whole 1.x line, delivered by the same download link</dd>
-            <dt>Refunds</dt><dd>14 days from purchase, no questions asked; the serial is revoked with it</dd>
-            <dt>Activation</dt><dd>Offline serial signed for your machine ID. No account, no dongle, no server check — and moving to new hardware costs nothing</dd>
-            <dt>Trial</dt><dd>24 hours of the full plugin before you pay anything</dd>
-          </dl>
-        </article>
-        <article class="deep">
-          <h3>Why the source is still public</h3>
-          <p>The code is released under the <b>GNU Affero General Public License v3.0</b>. Anyone may read it,
-             modify it, and compile a working plugin for free — including people who bought a licence. The
-             AGPL also lets you redistribute it, as long as the corresponding source goes with it.</p>
-          <p>So the €15 is not a padlock on the software; it's the price of not building it yourself. You're
-             paying for compiled, tested builds for three platforms, the 175-preset bank, updates and
-             support — and in exchange you get a plugin you can inspect, audit and keep, with no
-             subscription that can expire on you.</p>
+          <h3>What you can do with it</h3>
+          <p>Use GoaSynth in commercial releases, live sets, remixes, sample packs and client work.
+             There are no fees and no royalties, and nothing in the licence claims any rights over the
+             music you make with it.</p>
           <dl class="kv">
             <dt>JUCE 8</dt><dd>Used under its AGPLv3 option</dd>
             <dt>VST3 interface code</dt><dd>Used under Steinberg's GPLv3 dual licence</dd>
             <dt>Your music</dt><dd>100% yours — nothing here claims rights over your output</dd>
-            <dt>Your data</dt><dd>The plugin keeps your machine ID, serial and trial stamp on your own disk and sends nothing anywhere. A cloud AI engine is off until you configure your own key, and then only your prompt goes to the provider you chose</dd>
           </dl>
+        </article>
+        <article class="deep">
+          <h3>Your data</h3>
+          <p>GoaSynth keeps its settings, presets and last window state on your own disk and sends
+             nothing anywhere. A cloud AI engine stays off until you add your own key, and then only
+             your prompt goes to the provider you chose.</p>
           <p class="fine">
             VST® is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other
             countries. The <a href="../legal/eula.html">Licence Agreement</a> and the
-            <a href="../legal/terms.html">Terms of Sale</a> are provided with your order confirmation, and
-            are on this site in full before you buy.
+            <a href="../legal/terms.html">Terms of Service</a> are published on this site.
           </p>
         </article>
       </div>
@@ -1573,6 +1448,7 @@ cmake --build build --config Release --target GoaSynth_VST3 --parallel</code></p
   </section>
 
   <!-- ================= FAQ ================= -->
+
   <section class="section" id="faq">
     <div class="wrap">
       <header class="section-head">
@@ -1582,121 +1458,30 @@ cmake --build build --config Release --target GoaSynth_VST3 --parallel</code></p
 
       <div class="faq">
         <details open>
-          <summary>It costs <span data-price>€15</span> — why is the source on GitHub for free?</summary>
-          <p>Because you'd rather make music than compile code. GoaSynth's source is public under the AGPLv3,
-             so yes: you can clone it, install CMake and build the plugin yourself for nothing, and that's a
-             deliberate choice rather than a loophole. The <span data-price>€15</span> buys the finished
-             product — builds for Windows, macOS and Linux, the tested 175-preset bank, every update in the
-             1.x line, and someone to email when a DAW misbehaves. Most people take the second option; both
-             are legitimate.</p>
+          <summary>Is it really free?</summary>
+          <p>Yes. There is no price, no trial clock, no serial and no account. Download the build, open
+             it in your DAW and play. The source is public under the AGPLv3 as well, so you can build it
+             yourself if you prefer.</p>
         </details>
         <details>
-          <summary>What exactly do I get when I buy?</summary>
-          <p>The download page for the Windows, macOS and Linux VST3 builds, the licence terms, and a
-             licence serial signed for the machine ID you gave at checkout — delivered as a
-             <code>.goalicense</code> file you double-click or IMPORT. There's no account to create and no
-             server to reach: activation is offline and permanent. Keep the receipt email, since it stays
-             your re-download link and your order reference for support.</p>
+          <summary>Do I have to sign up or activate anything?</summary>
+          <p>No. Nothing to activate and no server to reach. The plugin keeps its settings and presets
+             on your own disk and sends nothing anywhere.</p>
         </details>
         <details>
-          <summary>Can I try it before paying?</summary>
-          <p>Yes — install the build and GoaSynth runs <b>fully featured for 24 hours</b> from first
-             launch: the whole sound engine, both filters, the FX chain, the trancegate, the arp, the AI
-             designer and all 175 presets. The header shows a <code>TRIAL 23 h 59 m</code> badge, and
-             clicking it opens the activation screen with your machine ID ready to copy. Once the 24 hours
-             are up, instances render silence until a serial is entered.</p>
+          <summary>How do I get updates?</summary>
+          <p>Every release is on the <a data-link="releases" href="#">releases page</a>. Install the new
+             build over the old one; your presets and settings stay where they are.</p>
         </details>
         <details>
-          <summary>How many computers can I install it on?</summary>
-          <p>Three machines that you personally use — studio desktop, laptop, spare. Each needs its own
-             serial, because a serial is signed against that computer's machine ID: checkout asks for one
-             ID, and send us the other two afterwards and we'll issue those serials free. One licence
-             covers one person, so bandmates and studio partners each need their own. Nothing is ever
-             checked online — the binding lives in a ledger file on your machine, not on a server.</p>
+          <summary>Does the AI patch designer cost anything?</summary>
+          <p>The offline engine is included and runs on your computer. The cloud engines need your own
+             Gemini or OpenAI key, and you pay that provider directly.</p>
         </details>
         <details>
-          <summary>What if it doesn't work out?</summary>
-          <p>Email within 14 days of purchase and you get a full refund, no questions asked — you don't have
-             to justify it or prove anything, and having already used the plugin doesn't disqualify you.
-             We'd rather have a clean refund than a grudging customer. The details are in the
-             <a href="../legal/refunds.html">Refund Policy</a>.</p>
-        </details>
-        <details>
-          <summary>Does the AI patch designer need the internet?</summary>
-          <p>No. The default LOCAL engine is a rule-based generator that runs entirely inside the plugin —
-             type, generate, save, offline. If you want a real language model, the <b>AI ENGINE</b> button
-             can point the designer at Gemini, an OpenAI-compatible endpoint or your own base URL (Ollama,
-             LM Studio, OpenRouter) using a key you supply. That key is kept locally in
-             <code>%APPDATA%/GoaSynth/ai.txt</code> and sent only to the provider you chose; your presets,
-             projects and audio are never part of the request, and switching back to LOCAL makes the plugin
-             fully offline again.</p>
-        </details>
-        <details>
-          <summary>Will it run on my machine?</summary>
-          <p>It's a standard VST3 instrument for Windows, macOS and Linux, built with JUCE 8. Because the
-             oscillators and wavetables are band-limited and the OTT is a true bypass at depth 0, the
-             engine stays light even with unison and long reverb tails — but a 7-voice unison on both
-             oscillators, 16 voices of polyphony, full OTT and QUALITY (2× oversampling) on is the
-             heaviest case.</p>
-        </details>
-        <details>
-          <summary>Where do my presets live, and can I share them?</summary>
-          <p>Your bank is in <code>%APPDATA%/GoaSynth/Presets</code>. Use <b>EXPORT PACK</b> to write a
-             <code>.goapack</code> ZIP of your whole bank and send it to anyone; they hit <b>IMPORT PACK</b> and it
-             merges in without overwriting their own patches. There's also a machine-wide shared bank at
-             <code>C:\Users\Public\Documents\GoaSynth</code> if you share one studio PC.</p>
-        </details>
-        <details>
-          <summary>What data do you collect?</summary>
-          <p>From the plugin: nothing. It keeps a handful of small files on your own disk — your preset
-             bank and settings, the serial you activated with, a trial timestamp, your AI key if you add
-             one, a copy of any Scala tuning you load, and a local memory of the AI briefs and patches you
-             chose to keep — and sends nothing anywhere unless you switch on a cloud AI engine. Because a
-             licence is signed for a machine, the store's checkout asks for your <b>machine ID</b>
-             alongside the usual name, email and billing country; the
-             <a href="../legal/privacy.html">Privacy Policy</a> explains exactly what that ID is, where it
-             goes and how long it is kept. This website sets no cookies and runs no analytics.</p>
-        </details>
-        <details>
-          <summary>I reinstalled Windows (or moved to a new PC) and it says unlicensed.</summary>
-          <p>The machine ID is a fingerprint of your hardware and user account, so a reinstall or a new
-             machine produces a new one — and the old serial correctly refuses to activate there. That is
-             the same property that stops keys from being passed around. Email us with your order
-             reference and we release the old binding in the ledger and issue a fresh serial for the new
-             ID at no charge; there is no limit on how often you need that.</p>
-        </details>
-        <details>
-          <summary>Can I release commercial tracks made with it?</summary>
-          <p>Yes, and that's included in the <span data-price>€15</span>. Releases, live sets, remixes, sample
-             packs and client work made with GoaSynth are entirely yours — no royalties, no credit required,
-             no per-track fee. The licence covers the software, never your music.</p>
-        </details>
-        <details>
-          <summary>Does the trancegate actually stay in time?</summary>
-          <p>Yes — both the gate and the arp are sample-accurate and phase-locked to the host transport bar.
-             Drop into the middle of a bar and they're already on the correct step instead of restarting.</p>
-        </details>
-        <details>
-          <summary>Can I use my own scales or a non-standard tuning?</summary>
-          <p>Yes. <b>SCALE</b> and <b>ROOT</b> quantise the arp — and your live playing, with <b>LOCK</b> on —
-             into nine built-in tables, from Phrygian and harmonic minor to minor pentatonic. For anything
-             past that, <b>SCL</b> loads a Scala <code>.scl</code> file: just intonation, 19- or 31-tone
-             equal temperaments, gamelan-style per-octave tables, up to 64 degrees. <b>FINE¢</b> covers the
-             common cases on its own, since −32 cents is a 432 Hz reference. The loaded tuning is copied
-             into your settings and comes back automatically next session.</p>
-        </details>
-        <details>
-          <summary>Do I need to set up sidechain routing in my DAW?</summary>
-          <p>No. The built-in <b>PUMP</b> ducks the output on a beat division you pick — 1/4, 1/8, 1/8T,
-             1/16 or 1/16T — locked to the host transport, with <b>DEPTH</b> setting how deep it goes.
-             Nothing to route, no kick track to trigger from, no extra mixer channel, and it works in any
-             host that reports tempo. Sync at OFF or depth at zero is a true bypass.</p>
-        </details>
-        <details>
-          <summary>Why "GoaSynth" and not "VST"?</summary>
-          <p>The plugin is a VST3. Steinberg's usage guidelines say the word VST shouldn't appear in a
-             product name, so the name stays clean and the format is described separately — with the
-             trademark attribution above.</p>
+          <summary>Which formats and systems?</summary>
+          <p>VST3 on Windows, macOS and Linux, plus AU / AUv3 on macOS and LV2 on Linux, and a
+             standalone app. It runs on 64-bit systems only.</p>
         </details>
       </div>
     </div>
@@ -1706,40 +1491,57 @@ cmake --build build --config Release --target GoaSynth_VST3 --parallel</code></p
   <section class="section cta">
     <div class="wrap cta-inner">
       <h2>Make something that sounds like midday at Ozora.</h2>
-      <p>One payment of <span data-price>€15</span>. Three platforms, 175 presets, every update in the 1.x
-         line, and no subscription to forget about.</p>
+      <p>Free for Windows, macOS and Linux: 175 presets, every effect, and no account to create.</p>
       <div class="cta-row center">
-        <a class="btn btn-primary btn-lg" data-link="buy" href="#buy">Buy GoaSynth — <span data-price>€15</span></a>
+        <a class="btn btn-primary btn-lg" data-link="download" href="#install">Download GoaSynth</a>
         <a class="btn btn-outline btn-lg" data-link="download" href="#install">Install &amp; first steps</a>
       </div>
-      <p class="fine">24-hour trial · 14-day refund · offline activation · no account · source published under the AGPLv3</p>
+      <p class="fine">Free download · no account · no activation · source published under the AGPLv3</p>
     </div>
   </section>
 </main>
 
 <footer class="footer">
-  <div class="wrap footer-inner">
+  <div class="wrap footer-inner is-grouped">
     <div class="footer-brand">
       <strong>DakaGoa<span>Audio</span></strong>
-      <p>Goa Trance synthesizer · VST3 · <span data-price>€15</span> · AGPLv3 source</p>
+      <p>Goa Trance synthesizer · VST3 · free · AGPLv3 source</p>
     </div>
-    <nav class="footer-nav" aria-label="Footer">
-      <a href="#sound">Sound engine</a>
-      <a href="#fx">Effects</a>
-      <a href="#sequencers">Sequencers</a>
-      <a href="#tuning">Tuning</a>
-      <a href="#presets">Presets</a>
-      <a href="#buy">Pricing</a>
-      <a href="#install">Install</a>
-      <a href="#licence">Licence</a>
-      <a data-link="buy" href="#buy">Buy <span data-price>€15</span></a>
-      <a data-link="repo" href="#" target="_blank" rel="noopener">Repository</a>
-      <a href="../gacidbase/">G-AcidBase</a>
-      <a href="../legal/eula.html">Licence Agreement</a>
-      <a href="../legal/terms.html">Terms of Sale</a>
-      <a href="../legal/refunds.html">Refund Policy</a>
-      <a href="../legal/privacy.html">Privacy Policy</a>
-    </nav>
+    <div class="footer-groups">
+      <nav class="footer-group" aria-label="Plugins">
+        <p class="footer-group-title">Plugins</p>
+        <div class="footer-nav">
+          <a href="../goasynth/">GoaSynth</a>
+          <a href="../gacidbase/">G-AcidBase</a>
+          <a href="../gsidechain/">G-Sidechain</a>
+          <a href="../gkickhealer/">G-KickHealer</a>
+          <a href="../gmaster/">G-Master</a>
+          <a href="../gaether/">G-Aether</a>
+        </div>
+      </nav>
+      <nav class="footer-group" aria-label="On this page">
+        <p class="footer-group-title">On this page</p>
+        <div class="footer-nav">
+          <a href="#sound">Sound engine</a>
+          <a href="#fx">Effects</a>
+          <a href="#sequencers">Sequencers</a>
+          <a href="#tuning">Tuning</a>
+          <a href="#presets">Presets</a>
+          <a href="#buy">Free download</a>
+          <a href="#install">Install</a>
+          <a href="#licence">Licence</a>
+          <a data-link="repo" href="#" target="_blank" rel="noopener">Repository</a>
+        </div>
+      </nav>
+      <nav class="footer-group" aria-label="Legal">
+        <p class="footer-group-title">Legal</p>
+        <div class="footer-nav">
+          <a href="../legal/eula.html">Licence Agreement</a>
+          <a href="../legal/terms.html">Terms of Sale</a>
+          <a href="../legal/privacy.html">Privacy Policy</a>
+        </div>
+      </nav>
+    </div>
     <p class="footer-legal">
       VST® is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries.
       GoaSynth is an independent project and is not affiliated with or endorsed by Steinberg.

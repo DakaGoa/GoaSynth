@@ -26,7 +26,7 @@ ORDERS  = "goasynth.orders@gmail.com"
 SUPPORT = "goasynth.support@gmail.com"
 PRIVACY = "goasynth.privacy@gmail.com"
 STORE   = "Lemon Squeezy"
-REPO    = "https://github.com/Y4m4/GoaSynth"
+REPO    = "https://github.com/DakaGoa/GoaSynth"
 DATE    = "30 September 2026"
 
 # Stale template instruction blocks (first HTML comment in each file) become
@@ -105,7 +105,7 @@ def fill(path: Path) -> int:
 def main() -> int:
     total = 0
     ok = True
-    for name in ("eula.html", "terms.html", "refunds.html", "privacy.html"):
+    for name in ("eula.html", "terms.html", "privacy.html"):
         n = fill(LEGAL / name)
         body = (LEGAL / name).read_text(encoding="utf-8")
         leftover = body.count('class="ph"')

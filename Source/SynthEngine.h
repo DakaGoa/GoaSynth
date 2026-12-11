@@ -13,6 +13,21 @@ namespace goa
 
 constexpr int maxUnison = 7;
 
+// --- masterHQ decimation filter -------------------------------------------------
+// The oversampled voice path renders nSub sub-samples per output sample; folding
+// that back to the output rate is what has to be done properly, and a plain box
+// average is not up to it (its first null sits at the oversampled Nyquist and it
+// is already back at ~0 dB at the baseband Nyquist, so the harmonics the higher
+// rate renders correctly fold straight into the audible band). Instead each
+// masterHQ mode gets a windowed-sinc FIR of nSub * osFrames taps running on the
+// oversampled grid. osFrames frames of memory buy a transition width of roughly
+// 3.1 * sr / osFrames Hz (Hann window), i.e. ~6 kHz at 48 kHz: short enough to
+// stay cheap per voice, tight enough that content above the baseband Nyquist is
+// well down before it folds. The cut-off is the baseband Nyquist itself.
+constexpr int osMaxFactor = 4;                 // 4x is the highest masterHQ mode
+constexpr int osFrames    = 24;                // output frames of FIR memory
+constexpr int osMaxTaps   = osMaxFactor * osFrames;
+
 // Multi-frame sketchable wavetable for OSC A / OSC B (Serum-style WT editor).
 // 8 frames on a [0, 1) phase axis, amplitude in [-1, 1]; the WT position
 // morphs linearly between adjacent frames. The UI sketches into an edit
@@ -179,6 +194,8 @@ struct EngineParams
     std::atomic<float>* subWave = nullptr;
     std::atomic<float>* subOct = nullptr;
     std::atomic<float>* subLevel = nullptr;
+    std::atomic<float>* subPhase = nullptr;
+    std::atomic<float>* subPRand = nullptr;
     std::atomic<float>* noiseLevel = nullptr;
     std::atomic<float>* noiseType = nullptr;    // choice: 0 = white, 1 = pink
     std::atomic<float>* uniVoices = nullptr;
@@ -216,6 +233,13 @@ struct EngineParams
     std::atomic<float>* lfo2Depth = nullptr;
     std::atomic<float>* lfo2Unit = nullptr;
     std::atomic<float>* lfo2Div = nullptr;
+    std::atomic<float>* chorusEnabled = nullptr;
+    std::atomic<float>* phaserEnabled = nullptr;
+    std::atomic<float>* delayEnabled = nullptr;
+    std::atomic<float>* reverbEnabled = nullptr;
+    std::atomic<float>* ottEnabled = nullptr;
+    std::atomic<float>* movementEnabled = nullptr;
+    std::atomic<float>* macroEnabled = nullptr;
     std::atomic<float>* chorusRate = nullptr;
     std::atomic<float>* chorusDepth = nullptr;
     std::atomic<float>* chorusMix = nullptr;
@@ -250,9 +274,11 @@ struct EngineParams
     std::atomic<float>* fDrive    = nullptr;
     std::atomic<float>* fFeedback = nullptr;
 
-    // Master quality: renders the osc -> filter path at 2x oversampling
-    // (halves in-band aliasing from the band-limited oscillators, wavetable
-    // playback and the saturating stages) at the cost of extra CPU.
+    // Master quality: choice OFF / 2X / 4X (the index arrives as 0/1/2).
+    // Renders the osc -> filter path at 2x or 4x oversampling (halves or
+    // quarters in-band aliasing from the band-limited oscillators, wavetable
+    // playback and the saturating stages) at the cost of extra CPU. 2X is the
+    // default: it is the cheapest setting that noticeably cleans a lead.
     std::atomic<float>* masterHQ = nullptr;
 
     // Vowel/formant filter (morphing AH-EH-EE-OH-OO bank after the filters).
@@ -541,14 +567,20 @@ private:
     PolyOsc subOsc;
     Lfo lfo1, lfo2;
     juce::ADSR ampEnv, filtEnv;
-    juce::dsp::StateVariableTPTFilter<float> svfL1, svfR1, svfL2, svfR2;
-    juce::dsp::StateVariableTPTFilter<float> vowL[3], vowR[3]; // vowel/formant bank
+    // Highest oversampling factor masterHQ offers (4x). One filter / DC /
+    // feedback state set per sub-sample: the sets are indexed by sub-sample
+    // index, so a 2x render uses sets 0-1 and a 4x render uses sets 0-3, with
+    // no reallocation and no state carried over between modes.
+    static constexpr int maxOS = osMaxFactor;
 
-    // 2x oversampling (masterHQ): the odd sub-sample passes through this
-    // second filter-state set so both sub-samples keep independent filter
-    // history; results are averaged into the output.
-    juce::dsp::StateVariableTPTFilter<float> svfL1b, svfR1b, svfL2b, svfR2b;
-    juce::dsp::StateVariableTPTFilter<float> vowLb[3], vowRb[3];
+    // Decimation FIR history for the oversampled path, newest sub-sample first.
+    // curOSTaps is the length currently in use: a change means the masterHQ mode
+    // moved, and the history starts clean rather than mixing tap counts.
+    float osHistL[osMaxTaps] = {}, osHistR[osMaxTaps] = {};
+    int   curOSTaps = 0;
+
+    juce::dsp::StateVariableTPTFilter<float> svfL1[maxOS], svfR1[maxOS], svfL2[maxOS], svfR2[maxOS];
+    juce::dsp::StateVariableTPTFilter<float> vowL[maxOS][3], vowR[maxOS][3]; // vowel/formant bank
     juce::Random noiseRnd;
 
     // Pink-noise state (Paul Kellet's refined 7-pole run), one filter per
@@ -569,18 +601,14 @@ private:
     float cutoffSmooth = 1000.0f;
     float cutoffLog = -1.0f;          // log-domain smoother state (log2 Hz)
     float cutoff2Smooth = 8000.0f;    // FILTER B smoothed cutoff (Hz)
-    float dcX1L = 0.0f, dcY1L = 0.0f; // DC blocker (post-drive), left
-    float dcX1R = 0.0f, dcY1R = 0.0f; // ... and right
-    float dcX1Lb = 0.0f, dcY1Lb = 0.0f; // DC blocker, 2x odd sub-sample path
-    float dcX1Rb = 0.0f, dcY1Rb = 0.0f;
+    float dcX1L[maxOS] = {}, dcY1L[maxOS] = {}; // DC blocker (post-drive), left
+    float dcX1R[maxOS] = {}, dcY1R[maxOS] = {}; // ... and right
     float lastSR = 0.0f;
     float driftOffset = 0.0f;
     float wowPhase = 0.0f;            // analog character: wow LFO phase
     float flutterPhase = 0.0f;        // analog character: flutter phase
-    float filtFbL = 0.0f;             // filter feedback memory (left)
-    float filtFbR = 0.0f;             // filter feedback memory (right)
-    float filtFbLb = 0.0f;            // filter feedback memory, odd sub-sample
-    float filtFbRb = 0.0f;
+    float filtFbL[maxOS] = {};        // filter feedback memory (left)
+    float filtFbR[maxOS] = {};        // filter feedback memory (right)
     int currentNote = 60;
     int curFiltType = -1;
     int curFilt2Type = -1;
@@ -597,6 +625,12 @@ class GoaSynth : public juce::Synthesiser
 {
 public:
     EngineParams p;
+
+    // masterHQ decimation FIR taps, one row per oversampling factor (indexed by
+    // nSub, so rows 2 and 4 are used). Built once in the constructor and read
+    // only on the audio thread.
+    float osCoef[osMaxFactor + 1][osMaxTaps] = {};
+    int   osTaps[osMaxFactor + 1] = {};
     std::atomic<float> pitchBend { 0.0f };
     std::atomic<float> modWheel { 0.0f };
     std::atomic<float> lastFreq { 440.0f };

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="uv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G-KickHealer — kick and bass clash fixer VST3 · free | DakaGoaAudio</title>
+<meta name="description" content="G-KickHealer is a free kick and bass clash fixer for Windows: it measures how hard the kick and bass fight on every hit, tries a fix, checks whether that fix helped, keeps it or undoes it, and repeats until the kick leads by your target. HEAR BEFORE, REVERT, polarity flip, style presets and a kick lead chart.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+
+<link rel="canonical" href="https://dakagoa.github.io/GoaSynth/gkickhealer/">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DakaGoaAudio">
+<meta property="og:url" content="https://dakagoa.github.io/GoaSynth/gkickhealer/">
+<meta property="og:locale" content="en">
+<meta property="og:title" content="G-KickHealer — kick and bass clash fixer VST3">
+<meta property="og:description" content="A free VST3 that fixes a kick and bass clash by itself: it measures the kick lead on every hit, tries a move, keeps it only if it helps, and repeats until the kick wins.">
+<meta property="og:image" content="https://dakagoa.github.io/GoaSynth/assets/gkickhealer-ui.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1100">
+<meta property="og:image:height" content="560">
+<meta property="og:image:alt" content="The G-KickHealer interface with its kick lead chart, fix button and ducking controls.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="G-KickHealer — kick and bass clash fixer VST3">
+<meta name="twitter:description" content="Free VST3 for Windows that fixes a kick and bass clash on its own: measure, try, verify, repeat until the kick leads.">
+<meta name="twitter:image" content="https://dakagoa.github.io/GoaSynth/assets/gkickhealer-ui.png">
+<meta name="twitter:image:alt" content="The G-KickHealer interface with its kick lead chart and ducking controls.">
+<meta name="theme-color" content="#0b0714">
+<link rel="icon" href="../favicon.ico">
+<link rel="apple-touch-icon" href="../assets/icon_256.png">
+<link rel="stylesheet" href="../styles.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dakagoa.github.io/GoaSynth/#website",
+      "url": "https://dakagoa.github.io/GoaSynth/",
+      "name": "DakaGoaAudio",
+      "inLanguage": "en",
+      "description": "DakaGoaAudio — instruments for Goa trance: GoaSynth, G-AcidBase, G-Sidechain, G-KickHealer, G-Master and G-Aether."
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://dakagoa.github.io/GoaSynth/gkickhealer/#software",
+      "name": "G-KickHealer",
+      "applicationCategory": "MultimediaApplication",
+      "applicationSubCategory": "Audio plugin (VST3)",
+      "operatingSystem": "Windows",
+      "softwareRequirements": "A VST3 host on 64-bit Windows — FL Studio, Ableton Live, Bitwig Studio, REAPER, Cubase",
+      "url": "https://dakagoa.github.io/GoaSynth/gkickhealer/",
+      "image": "https://dakagoa.github.io/GoaSynth/assets/gkickhealer-ui.png",
+      "screenshot": [
+        "https://dakagoa.github.io/GoaSynth/assets/gkickhealer-ui.png"
+      ],
+      "description": "A free kick and bass clash fixer. It measures the kick lead on every hit, tries a duck, checks whether the change helped the audio you hear, keeps it or undoes it, and repeats until the kick leads by the target. Polarity flip, style limits, HEAR BEFORE, REVERT, FOLLOW KICK, 3 ms lookahead and a pitch readout.",
+      "featureList": [
+        "Fix loop: measure, try, verify, keep or undo, repeat",
+        "Kick lead chart with one bar per kick",
+        "Polarity flip when the bass cancels the kick",
+        "HEAR BEFORE and REVERT, saved with the project",
+        "Style presets with duck limits that follow the host tempo",
+        "FOLLOW KICK, BASS CUT meter, 3 ms lookahead and a pitch readout"
+      ],
+      "offers": {
+        "@type": "Offer",
+        "url": "https://dakagoa.github.io/GoaSynth/gkickhealer/#download",
+        "price": "0.00",
+        "priceCurrency": "EUR",
+        "availability": "https://schema.org/InStock",
+        "description": "Free download of the Windows x64 VST3 and the standalone app."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<div class="swirl" aria-hidden="true">
+  <span class="swirl-layer swirl-a"></span>
+  <span class="swirl-layer swirl-b"></span>
+  <span class="swirl-glow"></span>
+</div>
+
+<header class="topbar" id="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="../" aria-label="DakaGoaAudio home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 512 512" width="26" height="26"><defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9b6cff"/><stop offset=".5" stop-color="#36d6c3"/><stop offset="1" stop-color="#ff5f9e"/></linearGradient></defs><path d="M44 330C128 176 216 176 256 300s140 148 192-162" fill="none" stroke="url(#bm)" stroke-width="58" stroke-linecap="round"/></svg>
+      </span>
+      <span class="brand-text">
+        <strong>DakaGoa<span>Audio</span></strong>
+        <em>Instruments for Goa trance</em>
+      </span>
+    </a>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <a href="../">All plugins</a>
+      <a href="#features">Features</a>
+      <a href="#loop">Fix loop</a>
+      <a href="#download">Download</a>
+    </nav>
+    <div class="topbar-actions">
+      <a class="btn btn-ghost" href="https://github.com/DakaGoa/G-KickHealer" target="_blank" rel="noopener">Source</a>
+      <a class="btn btn-primary" href="#download">Download</a>
+      <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="nav">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot"></span> VST3 + standalone · Windows x64 · <b>free download</b></p>
+        <h1>
+          <span class="grad">G-</span> KICKHEALER
+          <small>It fixes the kick and bass fight, then checks its own work.</small>
+        </h1>
+        <p class="lede">
+          Put G-KickHealer on your bass, feed it your kick, and press <b>FIX KICK + BASS</b>. It
+          measures how hard the two fight on every hit, tries a fix, checks whether that fix helped,
+          keeps it or undoes it, and tries again — until the kick clearly wins on every hit, or you
+          press <b>STOP</b>.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary btn-lg" href="https://github.com/DakaGoa/G-KickHealer/releases/download/v1.1.0/G-KickHealer-v1.1.0-win64.zip">Download v1.1.0 — Windows</a>
+          <a class="btn btn-outline btn-lg" href="https://github.com/DakaGoa/G-KickHealer" target="_blank" rel="noopener">Source on GitHub</a>
+        </div>
+        <ul class="stat-strip">
+          <li><b>+10 dB</b><span>default kick lead</span></li>
+          <li><b>4 s</b><span>of listening</span></li>
+          <li><b>3 ms</b><span>lookahead</span></li>
+          <li><b>v1.1.0</b><span>current release</span></li>
+        </ul>
+      </div>
+
+      <figure class="hero-shot">
+        <div class="shot-frame">
+          <img src="../assets/gkickhealer-ui.png" width="1100" height="560" alt="The G-KickHealer interface: a kick lead chart with one coloured bar per kick, the FIX KICK + BASS button, a BASS CUT meter, the Duck band and Style choices, and the mix and output controls.">
+        </div>
+        <figcaption>One bar per kick — green meets the target, amber is close, red is still fighting.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section alt" id="features">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="kicker">Features</p>
+        <h2>A fix that is measured against the audio you hear</h2>
+        <p class="section-lede">
+          On every kick hit, G-KickHealer compares the kick with the processed bass in a band around
+          the kick's fundamental, for as long as the kick is within 12 dB of its peak. The result is
+          the <b>kick lead</b>: how many dB the kick stands above the bass at the moment that matters.
+        </p>
+      </header>
+
+      <div class="card-grid">
+        <article class="card">
+          <h3>Kick lead chart</h3>
+          <p>One bar per kick. Green bars meet the target, amber bars are within 4 dB of it, and red
+             bars are fighting. Because it measures its own output, every change is checked against
+             the sound that actually leaves the plugin.</p>
+        </article>
+        <article class="card">
+          <h3>A fix loop, not a preset</h3>
+          <p>It listens for four seconds, tries the narrowest duck first, and checks the average
+             lead every four kicks — every two while it is still far from the target.</p>
+        </article>
+        <article class="card">
+          <h3>Polarity flip</h3>
+          <p>If the bass and kick cancel each other in the kick's band, it flips the bass polarity
+             first. The flip is kept only if the two add up better afterwards.</p>
+        </article>
+        <article class="card">
+          <h3>HEAR BEFORE and REVERT</h3>
+          <p>Switch between the fix and your settings from before you pressed FIX, or go back to
+             them and stop the loop. Both survive closing and reopening the project.</p>
+        </article>
+        <article class="card">
+          <h3>Style</h3>
+          <p>General, Goa / Psytrance, Techno, House or Drum &amp; Bass. The style sets the target and
+             limits how long the duck may last, using the host tempo, so a rolling bass stays rolling.</p>
+        </article>
+        <article class="card">
+          <h3>Pitch readout</h3>
+          <p>After FIX, the panel shows the kick's and the bass's notes, re-checked while watching.
+             If they sit within about two semitones, it tells you which way to tune the kick.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="loop">
+    <div class="wrap">
+      <div class="split">
+        <div class="split-text">
+          <p class="kicker">The fix loop</p>
+          <h2>Every move is kept only if it earns its place</h2>
+          <p class="section-lede">
+            Each step is checked against the same measured lead. A move that gains less than 0.5 dB,
+            or leaves the bass more than 1.5 dB ducked when the next kick arrives, is undone — so an
+            experiment costs your bass nothing.
+          </p>
+          <ol class="steps">
+            <li><b>Listen.</b> Four seconds of kick and bass. If the kick already leads by the target, it changes nothing and goes straight to watching.</li>
+            <li><b>Try one.</b> The duck starts as a narrow cut at the kick's own note.</li>
+            <li><b>Measure.</b> Every four kicks it checks the average lead. Two passes at the target in a row means fixed.</li>
+            <li><b>Move on.</b> Otherwise it ducks deeper, holds longer, ducks faster, then widens to all the lows and finally the whole bass.</li>
+            <li><b>Keep watching.</b> If a later part of the song fights again, it starts fixing from the current settings. If the kick wins by a lot, it eases the duck off 3 dB at a time, so the bass stays full.</li>
+          </ol>
+        </div>
+        <div class="split-side">
+          <figure class="shot">
+            <div class="shot-frame">
+              <img src="../assets/gkickhealer-ui.png" width="1100" height="560" alt="The G-KickHealer chart and controls, with the kick lead bars and the duck band, style and mix controls.">
+            </div>
+            <figcaption>The chart is the scoreboard: every bar is one kick, measured after the fix.</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <p class="note">
+        Every knob is a normal parameter, so you can watch the loop move them, automate them, or set
+        them by hand. Depth stops at 30 dB, and the duck is always triggered by a kick and checked to
+        have let go before the next one.
+        A plain ducker without the loop is
+        <a href="../gsidechain/">G-Sidechain</a>, which shares the same ducking engine.
+      </p>
+    </div>
+  </section>
+
+  <section class="section alt cta" id="download">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="kicker">Download</p>
+        <h2>Install G-KickHealer for Windows</h2>
+        <p class="section-lede">
+          The ZIP holds the VST3 plugin and a standalone <code>G-KickHealer.exe</code> for trying the
+          window without a DAW. Nothing to activate, no account, no phone-home.
+        </p>
+      </header>
+
+      <p class="release-downloads"><span class="dl-label">Download 1.1.0</span><a href="https://github.com/DakaGoa/G-KickHealer/releases/download/v1.1.0/G-KickHealer-v1.1.0-win64.zip">ZIP package</a><span class="sep">·</span><a href="https://github.com/DakaGoa/G-KickHealer/releases/tag/v1.1.0">release notes</a><span class="sep">·</span><a href="https://github.com/DakaGoa/G-KickHealer">source</a></p>
+
+      <ol class="steps">
+        <li>Download <code>G-KickHealer-v1.1.0-win64.zip</code> and unzip it.</li>
+        <li>Copy the <code>G-KickHealer.vst3</code> folder to <code>C:\Program Files\Common Files\VST3\</code>. This needs administrator permission.</li>
+        <li>Rescan plugins in your DAW, then load G-KickHealer on the <b>bass</b> track.</li>
+        <li>In FL Studio: select the kick track, right-click the routing arrow under the bass track and choose <b>Sidechain to this track</b>. Other DAWs route the kick to the plugin's sidechain input their own way.</li>
+        <li>Play a section where kick and bass play together, then press <b>FIX KICK + BASS</b>. Watch the bars go from red to green.</li>
+      </ol>
+
+      <p class="note">
+        The binaries are not code-signed, so Windows SmartScreen may warn the first time you run the
+        standalone app. G-KickHealer is free software under the GNU AGPL v3 — the licence text is in
+        the ZIP and the source is in the repository.
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner is-grouped">
+    <div class="footer-brand">
+      <strong>DakaGoa<span>Audio</span></strong>
+      <p>Kick and bass clash fixer · VST3 · Windows x64 · free download</p>
+    </div>
+    <div class="footer-groups">
+      <nav class="footer-group" aria-label="Plugins">
+        <p class="footer-group-title">Plugins</p>
+        <div class="footer-nav">
+          <a href="../">All plugins</a>
+          <a href="../goasynth/">GoaSynth</a>
+          <a href="../gacidbase/">G-AcidBase</a>
+          <a href="../gsidechain/">G-Sidechain</a>
+          <a href="../gmaster/">G-Master</a>
+          <a href="../gaether/">G-Aether</a>
+        </div>
+      </nav>
+      <nav class="footer-group" aria-label="Source">
+        <p class="footer-group-title">Source</p>
+        <div class="footer-nav">
+          <a href="https://github.com/DakaGoa/G-KickHealer" target="_blank" rel="noopener">Repository</a>
+          <a href="https://github.com/DakaGoa/G-KickHealer/releases" target="_blank" rel="noopener">Releases</a>
+        </div>
+      </nav>
+      <nav class="footer-group" aria-label="Legal">
+        <p class="footer-group-title">Legal</p>
+        <div class="footer-nav">
+          <a href="../legal/terms.html">Terms of Sale</a>
+          <a href="../legal/privacy.html">Privacy Policy</a>
+        </div>
+      </nav>
+    </div>
+    <p class="footer-legal">
+      VST® is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries.
+      G-KickHealer is an independent project and is not affiliated with or endorsed by Steinberg.
+      JUCE is used under the AGPLv3 or a commercial JUCE licence.
+    </p>
+  </div>
+</footer>
+
+<script src="../app.js"></script>
+</body>
+</html>

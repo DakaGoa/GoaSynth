@@ -483,7 +483,13 @@ void GoaVoice::startNote (int midiNote, float vel, juce::SynthesiserSound*, int)
         : juce::jlimit (0.0f, 0.999f, ld (engine->p.osc2Phase) / 360.0f);
     for (auto& o : osc1) o.resetPhase (base1);
     for (auto& o : osc2) o.resetPhase (base2);
-    subOsc.resetPhase (r.nextFloat());
+    // The sub obeys the same phase pair as OSC A/B: P.RAND rolls a fresh phase,
+    // off means the PHASE knob decides. The draw happens either way so that
+    // switching P.RAND off does not shift the LFO / drift rolls that follow.
+    const float subRoll = r.nextFloat();
+    subOsc.resetPhase (ld (engine->p.subPRand) > 0.5f
+                           ? subRoll
+                           : juce::jlimit (0.0f, 0.999f, ld (engine->p.subPhase) / 360.0f));
     lfo1.phase = r.nextDouble();
     lfo2.phase = r.nextDouble();
     driftOffset = r.nextFloat() * 2.0f - 1.0f;
@@ -539,6 +545,9 @@ void GoaVoice::resetVoice()
     latchedL1 = latchedL2 = latchedFe = latchedAe = 0.0f;
     for (float& s : pinkL) s = 0.0f;   // pink-noise state starts silent per note
     for (float& s : pinkR) s = 0.0f;
+    for (float& s : osHistL) s = 0.0f; // decimation history starts silent per note
+    for (float& s : osHistR) s = 0.0f;
+    curOSTaps = 0;
     clearCurrentNote();
 }
 
@@ -553,31 +562,47 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
 
     auto& p = engine->p;
 
-    // Master quality: 2x oversampled oscillator + filter path. Each output
-    // sample renders two half-spaced sub-samples; the odd one keeps its own
-    // filter/DC/feedback state and the pair is averaged on output.
-    const bool hq = ld (p.masterHQ) > 0.5f;
-    const float sr2 = sr * 2.0f;   // sub-sample rate (oscillator phase steps)
-    const float srr = hq ? sr2 : sr;   // effective oscillator rate
+    // Master quality: oversampled oscillator + filter path. Each output sample
+    // renders nSub sub-samples at 1/nSub spacing; every sub-sample runs through
+    // its own filter / DC / feedback state set, and the set outputs are folded
+    // back to the output rate by the decimation FIR built at the end of this
+    // loop (see the comment there - a box average is not good enough). masterHQ
+    // arrives as the choice index: 0 = OFF, 1 = 2x (the default), 2 = 4x.
+    const int hqMode = juce::jlimit (0, 2, juce::roundToInt (ld (p.masterHQ)));
+    const int nSub = hqMode == 2 ? 4 : (hqMode == 1 ? 2 : 1);
+    const float srr = sr * (float) nSub;   // effective oscillator rate
+
+    // Note on the sub-sample state sets and the knobs: each set is stepped once
+    // per output sample (set s handles sub-sample s of every frame), so a set's
+    // own rate is the base rate, its filter's tan(pi * f / sr) coefficient is
+    // the one the knob asked for, and its DC blocker's one-pole corner is the
+    // ~19 Hz it was tuned to. Only the signal it is fed is oversampled. Anything
+    // that scales with the OVERSAMPLING FACTOR here would therefore move the
+    // cutoff or the corner off the knob by that factor - measured, not assumed:
+    // a 261 Hz sine through a 131 Hz lowpass comes out at the same level and the
+    // same frequency in all three modes (ClipTest's alias probe pins both).
 
     if (lastSR != sr)
     {
         cutoffLog = std::log2 (juce::jlimit (20.0f, 20000.0f, cutoffSmooth));
         ampEnv.setSampleRate (sr);
         filtEnv.setSampleRate (sr);
+        // Every sub-sample state set is prepared at the base rate, and each set is
+        // stepped exactly once per OUTPUT sample (set s handles sub-sample s of
+        // every frame), so a set's own rate - and with it its g = tan(pi*fc/sr)
+        // and its DC-blocker corner - is the base rate in every masterHQ mode.
+        // Only the signal a set is fed is oversampled.
         const juce::dsp::ProcessSpec spec { sr, 512, 1 };
-        svfL1.prepare (spec); svfR1.prepare (spec);
-        svfL2.prepare (spec); svfR2.prepare (spec);
-        svfL1b.prepare (spec); svfR1b.prepare (spec);
-        svfL2b.prepare (spec); svfR2b.prepare (spec);
-        for (int k = 0; k < 3; ++k)
+        for (int s = 0; s < maxOS; ++s)
         {
-            vowL[k].prepare (spec); vowR[k].prepare (spec);
-            vowL[k].setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            vowR[k].setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            vowLb[k].prepare (spec); vowRb[k].prepare (spec);
-            vowLb[k].setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            vowRb[k].setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+            svfL1[s].prepare (spec); svfR1[s].prepare (spec);
+            svfL2[s].prepare (spec); svfR2[s].prepare (spec);
+            for (int k = 0; k < 3; ++k)
+            {
+                vowL[s][k].prepare (spec); vowR[s][k].prepare (spec);
+                vowL[s][k].setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+                vowR[s][k].setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+            }
         }
         lastVowRes = -1.0f;
         lastSR = sr;
@@ -618,8 +643,9 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
     const float envOct = ld (p.envAmt);
     const float modOct = ld (p.modDepth) * engine->modWheel.load (std::memory_order_relaxed);
     const int uni = juce::jlimit (1, maxUnison, (int) ld (p.uniVoices));
-    const float spreadC = ld (p.uniDetune);
-    const float width01 = ld (p.uniSpread);
+    const bool movementOn = p.movementEnabled == nullptr || ld (p.movementEnabled) > 0.5f;
+    const float spreadC = movementOn ? ld (p.uniDetune) : 0.0f;
+    const float width01 = movementOn ? ld (p.uniSpread) : 0.0f;
     const float fine1 = ld (p.osc1Fine) + mv.cents1;
     const float fine2 = ld (p.osc2Fine) + mv.cents2;
     const float glideMs = ld (p.glide);
@@ -666,8 +692,7 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
     {
         curFiltType = ft;
         const auto t = svfTypeFor (ft);
-        svfL1.setType (t); svfR1.setType (t);
-        svfL1b.setType (t); svfR1b.setType (t);
+        for (int s = 0; s < maxOS; ++s) { svfL1[s].setType (t); svfR1[s].setType (t); }
         // Filter B is deliberately NOT touched here. It used to be reset to
         // lowpass in this block, so turning A's TYPE knob silently turned B's
         // bandpass into a lowpass while the UI still showed BAND PASS; nothing
@@ -678,14 +703,14 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
     {
         curFilt2Type = ft2;
         const auto t = svfTypeFor (ft2);
-        svfL2.setType (t); svfR2.setType (t);
-        svfL2b.setType (t); svfR2b.setType (t);
+        for (int s = 0; s < maxOS; ++s) { svfL2[s].setType (t); svfR2[s].setType (t); }
     }
     const bool cascade = route == 0 && curFiltType == 1;   // 24 dB LP = A into A
-    svfL1.setResonance (reso); svfR1.setResonance (reso);
-    svfL2.setResonance (reso2v); svfR2.setResonance (reso2v);
-    svfL1b.setResonance (reso); svfR1b.setResonance (reso);
-    svfL2b.setResonance (reso2v); svfR2b.setResonance (reso2v);
+    for (int s = 0; s < maxOS; ++s)
+    {
+        svfL1[s].setResonance (reso);   svfR1[s].setResonance (reso);
+        svfL2[s].setResonance (reso2v); svfR2[s].setResonance (reso2v);
+    }
 
     // Vowel/formant filter setup: per-band resonance follows the V-RES knob
     // (formant peaks sharpen towards the top), dry/wet is smoothed per block.
@@ -695,12 +720,12 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
     {
         lastVowRes = ld (p.vowelRes);
         const float r = lastVowRes;
-        vowL[0].setResonance (4.0f + 8.0f * r);  vowR[0].setResonance (4.0f + 8.0f * r);
-        vowL[1].setResonance (8.0f + 12.0f * r); vowR[1].setResonance (8.0f + 12.0f * r);
-        vowL[2].setResonance (6.0f + 10.0f * r); vowR[2].setResonance (6.0f + 10.0f * r);
-        vowLb[0].setResonance (4.0f + 8.0f * r);  vowRb[0].setResonance (4.0f + 8.0f * r);
-        vowLb[1].setResonance (8.0f + 12.0f * r); vowRb[1].setResonance (8.0f + 12.0f * r);
-        vowLb[2].setResonance (6.0f + 10.0f * r); vowRb[2].setResonance (6.0f + 10.0f * r);
+        for (int s = 0; s < maxOS; ++s)
+        {
+            vowL[s][0].setResonance (4.0f + 8.0f * r);  vowR[s][0].setResonance (4.0f + 8.0f * r);
+            vowL[s][1].setResonance (8.0f + 12.0f * r); vowR[s][1].setResonance (8.0f + 12.0f * r);
+            vowL[s][2].setResonance (6.0f + 10.0f * r); vowR[s][2].setResonance (6.0f + 10.0f * r);
+        }
     }
 
     for (int u = 0; u < maxUnison; ++u)
@@ -729,7 +754,7 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
                             engine->macroB.load (std::memory_order_relaxed),
                             modLag, sr,
                             (double) numSamples / juce::jmax (1.0, (double) sr));
-    const float driftC = driftOffset * ld (p.drift) * 14.0f;
+    const float driftC = movementOn ? driftOffset * ld (p.drift) * 14.0f : 0.0f;
 
     // Analog character: slow tape wow (~0.4 Hz) + irregular flutter, and a
     // slower per-voice pitch drift with its own random walk (uncorrelated
@@ -853,30 +878,70 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
         cutoff2Smooth = std::exp2 (log2Cut2 + (std::log2 (cut2Target) - log2Cut2)
             * (1.0f - std::exp (-1.0f / (0.02f * sr))));
 
-        // ---- oscillator + filter chain: rendered once, or twice at 2x in
-        // HQ mode (every output sample is the average of two half-spaced
-        // sub-samples, so aliasing folds down an octave lower). The odd
-        // sub-sample keeps its own filter / DC / feedback state; modulation
-        // (LFOs, envelopes, glide) is evaluated once per output sample.
-        float accL = 0.0f, accR = 0.0f;
-        for (int sub = 0; sub < (hq ? 2 : 1); ++sub)
+        // ---- oscillator + filter chain: rendered once, or nSub times in HQ
+        // mode (every output sample is the average of nSub evenly spaced
+        // sub-samples, so aliasing folds down by the oversampling factor).
+        // Each sub-sample keeps its own filter / DC / feedback state, so every
+        // sub-sample is a real render rather than a repeated sample;
+        // modulation (LFOs, envelopes, glide) is evaluated once per output
+        // sample.
+        // Noise is a source, not a per-sub-sample signal: one draw per OUTPUT
+        // sample, shared by every sub-sample. Drawing per sub-sample (as this
+        // used to) averaged nSub independent draws, which dropped the noise by
+        // 10*log10(nSub) dB (3 dB at 2x) and tilted pink's spectrum up, because
+        // the pink filter's fixed coefficients were then stepped on the faster
+        // grid. One draw keeps both the level and the tilt identical in every
+        // mode, so a patch with hats does not change when QUALITY is switched.
+        float noiseL, noiseR;
+        if (noiseKind > 0.5f)
         {
-            const bool odd = sub == 1;
+            const float w = noiseRnd.nextFloat() * 2.0f - 1.0f;
+            float& a0 = pinkL[0]; float& a1 = pinkL[1]; float& a2 = pinkL[2];
+            float& b0 = pinkL[3]; float& b1 = pinkL[4]; float& b2 = pinkL[5]; float& b3 = pinkL[6];
+            a0 += 0.178339f * w; a1 += 0.296654f * a0 + 0.006f * w;
+            a2 += 0.072184f * a0 + 0.029597f * a1;
+            const float outP = 0.330139f * a2 + 0.164842f * a1 + 0.087153f * a0
+                             + 0.010625f * b0 + 0.020982f * b1 + 0.002899f * b2 + 0.000741f * b3;
+            b3 = b2; b2 = b1; b1 = b0; b0 = w;
+            a0 = a1; a1 = a2; a2 = 0.0f;
+            noiseL = outP * 1.4142f;
 
-            // Parity-specific filter / DC / feedback state.
+            const float w2 = noiseRnd.nextFloat() * 2.0f - 1.0f;
+            float& c0 = pinkR[0]; float& c1 = pinkR[1]; float& c2 = pinkR[2];
+            float& d0 = pinkR[3]; float& d1 = pinkR[4]; float& d2 = pinkR[5]; float& d3 = pinkR[6];
+            c0 += 0.178339f * w2; c1 += 0.296654f * c0 + 0.006f * w2;
+            c2 += 0.072184f * c0 + 0.029597f * c1;
+            const float outP2 = 0.330139f * c2 + 0.164842f * c1 + 0.087153f * c0
+                              + 0.010625f * d0 + 0.020982f * d1 + 0.002899f * d2 + 0.000741f * d3;
+            d3 = d2; d2 = d1; d1 = d0; d0 = w2;
+            c0 = c1; c1 = c2; c2 = 0.0f;
+            noiseR = outP2 * 1.4142f;
+        }
+        else
+        {
+            noiseL = noiseRnd.nextFloat() * 2.0f - 1.0f;
+            noiseR = noiseRnd.nextFloat() * 2.0f - 1.0f;
+        }
+        noiseL *= 0.7071f;
+        noiseR *= 0.7071f;
+
+        float subL[osMaxFactor], subR[osMaxFactor];
+        for (int sub = 0; sub < nSub; ++sub)
+        {
+            // Sub-sample-specific filter / DC / feedback state.
             using SVF = juce::dsp::StateVariableTPTFilter<float>;
-            SVF* L1 = odd ? &svfL1b : &svfL1;
-            SVF* R1 = odd ? &svfR1b : &svfR1;
-            SVF* L2 = odd ? &svfL2b : &svfL2;
-            SVF* R2 = odd ? &svfR2b : &svfR2;
-            SVF* vowLs = odd ? &vowLb[0] : &vowL[0];
-            SVF* vowRs = odd ? &vowRb[0] : &vowR[0];
-            float& fbL = odd ? filtFbLb : filtFbL;
-            float& fbR = odd ? filtFbRb : filtFbR;
-            float& dcxL = odd ? dcX1Lb : dcX1L;
-            float& dcyL = odd ? dcY1Lb : dcY1L;
-            float& dcxR = odd ? dcX1Rb : dcX1R;
-            float& dcyR = odd ? dcY1Rb : dcY1R;
+            SVF* L1 = &svfL1[sub];
+            SVF* R1 = &svfR1[sub];
+            SVF* L2 = &svfL2[sub];
+            SVF* R2 = &svfR2[sub];
+            SVF* vowLs = &vowL[sub][0];
+            SVF* vowRs = &vowR[sub][0];
+            float& fbL = filtFbL[sub];
+            float& fbR = filtFbR[sub];
+            float& dcxL = dcX1L[sub];
+            float& dcyL = dcY1L[sub];
+            float& dcxR = dcX1R[sub];
+            float& dcyR = dcY1R[sub];
 
         // OSC A / B with user-wavetable routing (drawn shapes replace the base wave).
         // OSC B is also the hard-sync master and the ring-mod partner, so its
@@ -946,19 +1011,26 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
         }
 
         // Sub oscillator (square / sine / triangle), one octave down by default.
-        // The square now goes through polyBLEP so the lowend doesn't alias.
+        // The square goes through polyBLEP so the lowend doesn't alias. Every
+        // shape advances the shared phase exactly once per sub-sample: the sine
+        // branch used to read the phase and never move it, so it emitted a
+        // constant that the DC blocker then swallowed - SUB WAVE = Sine was a
+        // silent patch behind a working-looking knob.
         float subSig = 0.0f;
         if (subLvl > 0.0005f)
         {
             const float dtSub = juce::jlimit (1.0e-6f, 0.5f, (float) ((double) freq * (double) subFactor / srr));
             if (subW == 1)
+            {
                 subSig = std::sin (juce::MathConstants<float>::twoPi * (float) subOsc.phase);
-            else if (subW == 2)
+                subOsc.phase = std::fmod (subOsc.phase + (double) dtSub, 1.0);
+            }
+            else if (subW == 2)     // triangle
             {
                 subSig = 1.0f - 4.0f * std::fabs ((float) subOsc.phase - std::floor ((float) subOsc.phase + 0.5f));
                 subOsc.phase = std::fmod (subOsc.phase + (double) dtSub, 1.0);
             }
-            else
+            else                    // square (polyBLEP needs dt, advances the phase itself)
                 subSig = subOsc.nextSquare (dtSub);
         }
 
@@ -967,39 +1039,6 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
         // stereo image is decorrelated, not a dead mono point. Pink's −3 dB/oct
         // tilt matches cymbals/air/hibiscus-hiss far better than white; both
         // are attenuated ~3 dB so equal knob positions feel equally loud.
-        float noiseL, noiseR;
-        if (noiseKind > 0.5f)
-        {
-            const float w = noiseRnd.nextFloat() * 2.0f - 1.0f;
-            float& a0 = pinkL[0]; float& a1 = pinkL[1]; float& a2 = pinkL[2];
-            float& b0 = pinkL[3]; float& b1 = pinkL[4]; float& b2 = pinkL[5]; float& b3 = pinkL[6];
-            a0 += 0.178339f * w; a1 += 0.296654f * a0 + 0.006f * w;
-            a2 += 0.072184f * a0 + 0.029597f * a1;
-            const float outP = 0.330139f * a2 + 0.164842f * a1 + 0.087153f * a0
-                             + 0.010625f * b0 + 0.020982f * b1 + 0.002899f * b2 + 0.000741f * b3;
-            b3 = b2; b2 = b1; b1 = b0; b0 = w;
-            a0 = a1; a1 = a2; a2 = 0.0f;
-            noiseL = outP * 1.4142f;
-
-            const float w2 = noiseRnd.nextFloat() * 2.0f - 1.0f;
-            float& c0 = pinkR[0]; float& c1 = pinkR[1]; float& c2 = pinkR[2];
-            float& d0 = pinkR[3]; float& d1 = pinkR[4]; float& d2 = pinkR[5]; float& d3 = pinkR[6];
-            c0 += 0.178339f * w2; c1 += 0.296654f * c0 + 0.006f * w2;
-            c2 += 0.072184f * c0 + 0.029597f * c1;
-            const float outP2 = 0.330139f * c2 + 0.164842f * c1 + 0.087153f * c0
-                              + 0.010625f * d0 + 0.020982f * d1 + 0.002899f * d2 + 0.000741f * d3;
-            d3 = d2; d2 = d1; d1 = d0; d0 = w2;
-            c0 = c1; c1 = c2; c2 = 0.0f;
-            noiseR = outP2 * 1.4142f;
-        }
-        else
-        {
-            noiseL = noiseRnd.nextFloat() * 2.0f - 1.0f;
-            noiseR = noiseRnd.nextFloat() * 2.0f - 1.0f;
-        }
-        noiseL *= 0.7071f;
-        noiseR *= 0.7071f;
-
         float sigL = o1L * lvl1 * pan1L + o2L * lvl2 * pan2L + subSig * subLvl + noiseL * noiseLvl;
         float sigR = o1R * lvl1 * pan1R + o2R * lvl2 * pan2R + subSig * subLvl + noiseR * noiseLvl;
         sigL *= trem;
@@ -1144,11 +1183,57 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
             fr = fr + (wr * norm - fr) * vowMixS;
         }
 
-            accL += fl;
-            accR += fr;
+            subL[sub] = fl;
+            subR[sub] = fr;
         }
 
-        if (hq) { accL *= 0.5f; accR *= 0.5f; }
+        // Decimation: fold the nSub sub-samples back to the output rate with the
+        // masterHQ FIR rather than a plain box average. A box has its first null
+        // at the OVERSAMPLED Nyquist and is already back at ~0 dB at the baseband
+        // Nyquist, so the harmonics the higher rate renders correctly fold
+        // straight into the audible range - measured on ClipTest's alias probe,
+        // that put 2X/4X 4-11 dB ABOVE OFF, and more oversampling was worse than
+        // less. The FIR's stopband starts where the folding does, which is what
+        // makes oversampling pay off.
+        float accL = 0.0f, accR = 0.0f;
+        if (nSub > 1)
+        {
+            const int taps = engine->osTaps[nSub];
+            if (curOSTaps != taps)                    // mode change: start clean
+            {
+                for (int k = 0; k < osMaxTaps; ++k)
+                {
+                    osHistL[k] = 0.0f;
+                    osHistR[k] = 0.0f;
+                }
+                curOSTaps = taps;
+            }
+
+            // History index 0 is the newest sub-sample: shift the tail by nSub
+            // and drop this frame's sub-samples in, newest first.
+            for (int k = taps - 1; k >= nSub; --k)
+            {
+                osHistL[k] = osHistL[k - nSub];
+                osHistR[k] = osHistR[k - nSub];
+            }
+            for (int q = 0; q < nSub; ++q)
+            {
+                osHistL[q] = subL[nSub - 1 - q];
+                osHistR[q] = subR[nSub - 1 - q];
+            }
+
+            const float* h = engine->osCoef[nSub];
+            for (int k = 0; k < taps; ++k)
+            {
+                accL += h[k] * osHistL[k];
+                accR += h[k] * osHistR[k];
+            }
+        }
+        else
+        {
+            accL = subL[0];
+            accR = subR[0];
+        }
 
         const float amp = a * ampVel;
         if (outR != nullptr)
@@ -1164,11 +1249,45 @@ void GoaVoice::renderNextBlock (juce::AudioBuffer<float>& buffer, int startSampl
 }
 
 //==============================================================================
+// Build one masterHQ decimation FIR: a Hann-windowed sinc lowpass with its
+// -6 dB point at `cutoff` (cycles per sample on the oversampled grid, i.e. the
+// baseband Nyquist of that mode), normalised to unity DC gain so the passband
+// level matches the 1x path. Linear phase: the sinc is centred on the true
+// middle of the even-length window, so the filter's group delay is exactly
+// (taps - 1) / 2 oversampled samples in every mode.
+static void buildDecimFir (float* h, int taps, double cutoff)
+{
+    const double pi = juce::MathConstants<double>::pi;
+    const double m  = (double) (taps - 1) * 0.5;
+    double sum = 0.0;
+    for (int k = 0; k < taps; ++k)
+    {
+        const double x = (double) k - m;
+        const double s = std::abs (x) < 1.0e-9
+                       ? 2.0 * cutoff
+                       : std::sin (2.0 * pi * cutoff * x) / (pi * x);
+        const double w = 0.5 - 0.5 * std::cos (2.0 * pi * (double) k / (double) (taps - 1));
+        h[k] = (float) (s * w);
+        sum += (double) h[k];
+    }
+    const float inv = (float) (1.0 / sum);
+    for (int k = 0; k < taps; ++k)
+        h[k] *= inv;
+}
+
+//==============================================================================
 GoaSynth::GoaSynth()
 {
     addSound (new GoaSound());
     for (int i = 0; i < 16; ++i)
         addVoice (new GoaVoice (this));
+
+    for (int nSub = 2; nSub <= osMaxFactor; nSub *= 2)
+    {
+        const int taps = nSub * osFrames;
+        osTaps[nSub] = taps;
+        buildDecimFir (osCoef[nSub], taps, 0.5 / (double) nSub);
+    }
 
     // -1 = "this root started no chord tone" (0 is a valid note number).
     for (auto& root : chordTones)
@@ -1484,6 +1603,11 @@ void goa::MasterLimiter::process (juce::AudioBuffer<float>& buffer, int numSampl
 
     for (int i = 0; i < numSamples; ++i)
     {
+        // A non-finite FX sample must not poison the envelopes for the rest
+        // of the session. Isolate it per channel before updating shared gain.
+        if (! std::isfinite (xl[i])) xl[i] = 0.0f;
+        if (xr != nullptr && ! std::isfinite (xr[i])) xr[i] = 0.0f;
+
         // Stereo-linked: both channels share one envelope (and so one gain),
         // which keeps the image from lurching when only one side peaks.
         const float level = juce::jmax (std::abs (xl[i]),
@@ -1507,9 +1631,11 @@ void goa::MasterLimiter::process (juce::AudioBuffer<float>& buffer, int numSampl
         const float gB = envB > ceiling ? ceiling / envB : 1.0f;
 
         const float g = gA * gB;
-        xl[i] = softClip (xl[i] * g, 0.95f);
+        // The gain rider does the limiting; this last bound only guards
+        // floating-point roundoff at the ceiling, not a new hard-clip stage.
+        xl[i] = juce::jlimit (-ceiling, ceiling, softClip (xl[i] * g, 0.95f));
         if (xr != nullptr)
-            xr[i] = softClip (xr[i] * g, 0.95f);
+            xr[i] = juce::jlimit (-ceiling, ceiling, softClip (xr[i] * g, 0.95f));
     }
 }
 

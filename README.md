@@ -20,9 +20,9 @@ A polyphonic virtual-analog synthesizer plugin (VST3) designed for Goa trance
 production: TB-303-style acid bass, supersaw leads, hoover stabs, FM bleeps,
 PWM pads — with tempo-synced ping-pong delay, chorus, phaser and reverb built in.
 
-**[The GoaSynth site →](https://y4m4.github.io/GoaSynth/)** — the full feature
-tour, screenshots, install steps and the 24-hour full trial. €15 one-time for
-Windows, macOS and Linux, activated offline. The site lives in [`docs/`](docs/)
+**[The GoaSynth site →](https://dakagoa.github.io/GoaSynth/)** — the full feature
+tour, screenshots and install steps. Free and open source (AGPLv3) for
+Windows, macOS and Linux. The site lives in [`docs/`](docs/)
 in this repository and is published from it by GitHub Pages.
 
 ## Scale quantizer & microtuning
@@ -36,17 +36,33 @@ applies to every voice and persists across sessions (a copy is kept in
 `%APPDATA%\GoaSynth\tuning.scl`). Click **SCL** again to return to 12-TET,
 and **FINE** trims ±100 cents (432 Hz ≈ −32).
 
-## Master quality (2x oversampling)
-**QUALITY** (bottom right, default off) renders every voice's oscillator +
-filter chain twice per output sample at half spacing and averages the two —
-classic 2x oversampling. Waveform edges and resonant sweeps alias roughly an
-octave less; CPU roughly doubles, which is why it's a switch, not a constant.
+## Master quality (oversampling)
+**QUALITY** (bottom right) renders every voice's oscillator + filter chain
+**OFF**, **2×** (the default) or **4×** per output sample at even spacing, then
+folds the sub-samples back to the output rate through a windowed-sinc decimation
+FIR; CPU follows the factor. What it buys is headroom for the stages that
+generate harmonics: DRIVE, F-DRIVE, F-FB and wavetable playback put their
+harmonics above the output Nyquist instead of folding them back into the audible
+band (polyBLEP does nothing for any of those). The raw waveforms gain too,
+because the FIR's stopband starts where the folding starts — the modes lower the
+in-band alias floor rather than raise it. (The plain box average this replaced
+did the opposite: its first null sits at the *oversampled* Nyquist and it is
+already back at ~0 dB at the baseband Nyquist, so on the same probe 2X and 4X
+measured 4–11 dB *above* OFF.) The one case 2X does not win is C7, where OFF is
+already sitting on the probe's own ~−71 dB floor and 2X lands within ~1 dB of it;
+4X still takes that case 15 dB further down. `tests/ClipTest.cpp` measures all of
+this (C5..C8 alias probe, printed on every run) and asserts it rather than
+assuming it, which is where those numbers live.
+
 Filters, DC blockers, the drive/feedback path and the vowel bank each keep
-independent per-parity state so the handoff between modes is click-free, and
-cutoff smoothing runs in the log domain (rate-normalised), so the filter
+independent per-sub-sample state, so every sub-sample is a real render rather
+than a repeated one and switching the mode mid-note hands over without a click.
+Every state set is stepped once per output sample, so the filter stays exactly
+where the knobs put it in all three modes (pinned by that same ClipTest probe),
+and cutoff smoothing runs in the log domain (rate-normalised), so the filter
 character is identical at 44.1k and 96k. All 20 factory LEAD and 19 RISER
-patches enable QUALITY (they benefit most from the cleaner highs); every
-other category stays at the fast default path.
+patches pin QUALITY at 2×; every other patch follows the 2× default, and OFF is
+one click away when CPU matters.
 
 ## Sidechain pump, analog character, filter drive & zoom
 - **PUMP / DEPTH** (bottom right): host-synced sidechain-style volume dip —
@@ -168,7 +184,9 @@ redesign waves, octaves and groove density wholesale.
   switches to its User wave so the import is audible immediately. Dropping a
   `.wav` onto the OSC A or OSC B panel does the same thing (onto B for B,
   anywhere else for A).
-- **Sub oscillator** (square / sine / triangle, 0-2 octaves below the note) and **white noise**.
+- **Sub oscillator** (square / sine / triangle, 0-2 octaves below the note) with the
+  same start-phase pair as the oscillators — **PHASE** (degrees) and **P.RAND** —
+  and **white noise**.
 - **Unison** up to 7 detuned voices around both oscillators with stereo spread —
   classic supersaw/trance lead. UNI / DETUNE / WIDTH in the OSC panels and
   DRIFT / DETUNE / WIDTH in the MOVEMENT panel edit the same global stack, and
@@ -381,9 +399,11 @@ containing `.goapreset` files — so it's easy to email, torrent or archive.
 
 The landing/documentation site lives in [`docs/`](docs/) as plain static files — no build step,
 no dependencies, no external requests. It is published at **https://dakagoa.github.io/GoaSynth/**.
-The site is branded **DakaGoaAudio**. Its homepage at `docs/index.html` shows only the two
-plugin overviews. Clicking a plugin title, screenshot or Explore button opens the full page:
-`docs/goasynth/index.html` for GoaSynth, or `docs/gacidbase/index.html` for G-AcidBase.
+The site is branded **DakaGoaAudio**. Its homepage at `docs/index.html` shows the GoaSynth and
+G-AcidBase overviews, then a card grid for the four free mix tools. Clicking a plugin title, a
+screenshot or an Explore button opens the full page: `docs/goasynth/index.html` for GoaSynth,
+`docs/gacidbase/index.html` for G-AcidBase, and `docs/gsidechain/`, `docs/gkickhealer/`,
+`docs/gmaster/` and `docs/gaether/` for the free tools — each of which is its own repository.
 Both product pages link back to the homepage. Existing root release-note/install fragments
 are forwarded to GoaSynth's page; the two version feeds keep their existing paths.
 
@@ -395,16 +415,12 @@ F-FB and the vowel bank), envelopes/LFOs, the mod matrix, the FX chain and OTT, 
 (with the scale quantiser and the FILL helper), the tuning section (nine scales, LOCK, Scala `.scl`
 microtuning), pump / analog character / QUALITY, the AI patch designer (the offline LOCAL engine, the
 optional cloud engines, the correction round and the learned memory), preset browser/packs, the three
-skins, full specifications, per-OS install steps, the activation and 24-hour trial flow (machine ID →
-serial → `.goalicense`), the pricing and licence position, and an FAQ — plus an interactive **Play**
+skins, full specifications, per-OS install steps, the free/AGPLv3 licence position, and an FAQ — plus an interactive **Play**
 section (the trancegate demo, synthesised in the browser with the Web Audio API, no samples) — and
 embeds five screenshots in `docs/assets/`.
 
-The plugin is sold: one personal licence for **€15**, one-time, with the source staying public under
-the AGPLv3. The site therefore has a **Pricing** section and Buy buttons everywhere, and every price
-in the copy is stamped from `CONFIG.price`, so that is a one-line edit — but the legal pages carry the
-figure as plain text (Terms §3 and the EULA), so change those too. `DocsCheck` (below) fails when they
-disagree.
+GoaSynth is free, so the site has no pricing or checkout: the download buttons point at the release
+assets. `DocsCheck` (below) fails if any page quotes a euro price or promises a trial.
 
 ### Generated G-AcidBase update feed
 
@@ -444,36 +460,9 @@ claim to detect a newer remote release or an asset replacement until you run `--
 This workflow only checks: it never commits, pushes, publishes, or builds either plugin.
 The plugin's existing packaging gate still checks the live feed against the binary version.
 
-Configure the links in the `CONFIG` block at the top of `docs/app.js`:
-
-| Key | What it is |
-| --- | --- |
-| `price` | Displayed price, e.g. `'€15'` — written into every `<span data-price>` |
-| `store` | Store name, used in the "handled by …" sentence, e.g. `'Lemon Squeezy'` |
-| `vatIncluded` | `true` for tax-inclusive store pricing, `false` to advertise "VAT added at checkout" |
-| `checkout` | Hosted checkout URL from your merchant of record |
-| `ordersEmail` | Fallback while the store is offline: Buy buttons become a pre-filled order email |
-| `support` | Support address; falls back to `ordersEmail` |
-| `download` | Customer download page, sent in the purchase receipt |
-| `repo` | Public source repository; the Source/Repository links hide themselves while it is empty (instead of falling back to the current page) |
-| `machineIdField` | `true` when checkout collects the buyer's machine ID (the serial is signed against it); set `false` to hide the note on the pricing card |
-
-The page runs in exactly one of three modes — live store, order-by-email, or neither — and only ever
-promises the one that is configured, so it can never advertise a checkout that doesn't exist. Leaving
-`repo` empty on GitHub Pages still derives `github.com/<user>/<repo>` from the Pages URL. Clicking the
-three skin cards repaints the whole site (UV GOA / STEEL / WARM), the same skins the plugin ships
-with.
-
-Because the plugin is activated with a machine-bound serial, the site's checkout copy, install steps,
-spec table and FAQ all describe that flow: install the trial build, copy the machine ID from the
-activation screen, give it at checkout, then double-click the `.goalicense` file that comes back. The
-order-by-email fallback pre-fills that request. `Fulfil/CHECKOUT.md` (§3 and §3b) has the fulfilment
-workflow, including the keypair backup that has no recovery if you skip it.
-
-Setting up the store itself — merchant of record, tax handling, the product fields, the delivery ZIP
-and the pre-launch test pass — is documented in [`Fulfil/CHECKOUT.md`](Fulfil/CHECKOUT.md). That file
-sits outside `docs/` on purpose: **everything under `docs/` is served by GitHub Pages**, and the
-playbook is seller-side notes (fees, key handling, the refund procedure), not a page for visitors.
+`docs/app.js` is only the skin switcher: clicking the three skin cards repaints the whole site
+(UV GOA / STEEL / WARM), the same skins the plugin ships with. GoaSynth is free, so there is no store,
+price or checkout to configure.
 
 ### Being found: robots, sitemap and one canonical address
 
@@ -553,35 +542,6 @@ and the first crawl of a new site can take days — so submit it rather than wai
 `docs/`, add a `Disallow` to `robots.txt` *and* a note there saying why, because access control is not
 what a robots file does.
 
-### Buyer reviews, and the star rating they earn
-
-Stars in a search result need an `aggregateRating`, and Google's review snippet guidelines are
-narrow about what may back one: the reviews have to be **visible on the page that carries the markup**,
-the count has to be the reviews a reader can see, and reviews cannot be aggregated in from another
-website. So the reviews are collected from buyers directly and published to the site by one tool:
-
-```bash
-python tools/make-reviews.py           # write the reviews section and the aggregateRating
-python tools/make-reviews.py --check   # fail if the page and the store disagree
-```
-
-- The store is `Fulfil/reviews.json`, **gitignored** — it holds buyers' names, order references and
-  email addresses, and this repository is public. Only a review the buyer agreed to have quoted, in
-  writing, is ever published.
-- `tools/make-reviews.py` writes both halves: a reviews section between `<!-- reviews:begin -->` and
-  `<!-- reviews:end -->`, and the `aggregateRating` inside the `SoftwareApplication` JSON-LD. One run,
-  so they cannot disagree.
-- Withdrawal works: set `consent` to `false` and the section and the rating come back out, leaving
-  `docs/goasynth/index.html` byte-identical to what it was before the review was published.
-- `DocsCheck` fails the suite when the two halves drift apart — a count larger than the reviews on the
-  page, a rating the visible reviews do not average to, an incentivized review that does not disclose
-  it, or stars with no reviews under them at all.
-
-[`Fulfil/REVIEWS.md`](Fulfil/REVIEWS.md) has the capture process: when to ask, the email to send, what
-to record, why a bad review gets published too, and the guidelines this is built around. A review
-written in exchange for a free copy or a discount has to say so, clearly and prominently — since
-24 July 2026 that is a guideline rather than good manners.
-
 ### Before you publish: the preflight check
 
 Because `docs/` *is* the website, a file dropped in there is public the moment you deploy — which is
@@ -613,8 +573,7 @@ the facts the pages restate, and fails when they disagree:
 ./build/Release/DocsCheck            # or: ctest -R DocsCheck
 ```
 
-It compares five things: the **price** (`CONFIG.price` in `docs/app.js` against every euro amount on
-every page, legal pages included); the **preset bank** (the `// FAMILY (n)` headers in
+It checks five things: that **no price** is quoted (a euro amount on any page, legal pages included, fails it); the **preset bank** (the `// FAMILY (n)` headers in
 `Source/Presets.h` against the preset grid, plus the `N patches` headline, and every
 preset the page cites by name — the site's "Patch of the week" card marks its
 patches with `data-preset="NAME"`, which is checked against the real bank; the
@@ -622,14 +581,13 @@ counts alone once let a card advertise `PSYTRANCE BASS 4` and `UPLIFTING LEAD 2`
 neither of which ships); the **AI defaults** (the
 first model in each cloud table in `Source/AiCloudGen.cpp`, so a retired default like the 2.0 Flash
 era cannot linger on the page); **local storage** (every path the plugin creates via `getChildFile()`
-against the privacy policy, which is what makes the policy self-maintaining); and the **trial length**
-(`License.h`'s `trialHours`). `DocsCheckTest` injects each kind of drift into a scratch copy of the
+against the privacy policy, which is what makes the policy self-maintaining); and that **no trial** is promised
+(the plugin has none). `DocsCheckTest` injects each kind of drift into a scratch copy of the
 tree and asserts the guard catches it — a checker whose failure mode is a silent pass needs that
 proof.
 
-The policy documents stores ask for at signup live in [`docs/legal/`](docs/legal/): the
-[Licence Agreement](docs/legal/eula.html), [Terms of Sale](docs/legal/terms.html),
-[Refund Policy](docs/legal/refunds.html) and [Privacy Policy](docs/legal/privacy.html). They are
+The policy documents live in [`docs/legal/`](docs/legal/): the
+[Licence Agreement](docs/legal/eula.html), [Terms](docs/legal/terms.html) and [Privacy Policy](docs/legal/privacy.html). They are
 drafts: every value you must supply is marked with a highlighted `class="ph"` placeholder, and each
 file opens with a comment describing what to replace.
 
@@ -713,7 +671,7 @@ note-off symmetry — that Scale Lock and chord memory never strand or silence a
 `OverlayTest` (builds the real editor offscreen: every overlay must open on
 screen with laid-out children, the MOD pick/flash/dot workflow, and a unit-map
 sweep over every knob's value formatting),
-`FulfilTest` (the fulfilment tool, against a sandbox keypair), `PublishCheck` /
+`PublishCheck` /
 `PublishCheckTest` (nothing seller-side or secret is about to be published with
 the website — see [Before you publish](#before-you-publish-the-preflight-check)),
 and `DocsCheck` / `DocsCheckTest` (the site's claims still match the plugin —
@@ -767,165 +725,12 @@ Copy the whole `GoaSynth.vst3` folder (bundle) to:
 
 Then rescan plugins in your DAW, create an instrument track, and play.
 
-## Licensing (serial keys)
+## Licence
 
-The plugin ships with a **24-hour trial**: the first launch stamps a per-machine
-trial file (in the shared public folder, so a second Windows account can't
-reset it) and everything works for 24 hours — full sound engine, FX, AI
-designer, presets. A `TRIAL 23 h 59 m` badge in the header counts down and
-clicks through to the activation screen. After expiry instances render silence
-until activated; a serial (or the master key) supersedes the trial entirely.
-
-Each serial is an **RSA-signed machine fingerprint**, so one serial =
-one machine — keys shared between people simply fail to activate. There is no
-online check; everything works offline.
-
-### For buyers
-
-On first open the plugin shows an activation screen with a **MACHINE ID**
-(20 hex chars). Send it to the seller, receive a serial back, paste it in —
-the plugin unlocks and stays unlocked. Re-installing Windows or changing
-hardware changes the machine id and needs a fresh serial.
-
-### For the seller
-
-`GoaSynthKeygen` is a separate console app (built alongside the plugin, never
-shipped to buyers). **Double-clicking it opens an interactive menu** — issue
-files, list/verify/unregister serials, all numbered options; commands below are
-the equivalent one-liners:
-
-```bash
-GoaSynthKeygen --init <master-key>   # ONCE: creates the RSA keypair + master digest
-GoaSynthKeygen --rotate-master [newKey]
-                                     # change ONLY the master key: the RSA keypair
-                                     # is kept, so every serial already issued
-                                     # stays valid. No argument = generate a
-                                     # random 12-character key
-GoaSynthKeygen --machine-id          # your own machine id
-GoaSynthKeygen --gen <machineId> "John's studio PC"   # issue one serial
-GoaSynthKeygen --genfile            # issue a .goalicense file, asked step
-                                     # by step (no arguments to remember)
-GoaSynthKeygen --file <machineId> "John's studio PC"  # issue one serial AND
-                                     # export <GoaSynth-<id>>.goalicense
-GoaSynthKeygen --list                # active serials (and how many are revoked)
-GoaSynthKeygen --verify <serial>     # check a signature; flags a revoked one
-GoaSynthKeygen --revoke <serial> [reason]
-                                     # refund: pull a serial from the active
-                                     # ledger and record why in
-                                     # revoked_serials.txt (unlike
-                                     # --unregister, which erases the line)
-GoaSynthKeygen --master-info         # show the embedded master digest
-```
-
-> **Keep the master key out of the repository.** It is a universal unlock for
-> every shipped copy of the plugin, so it belongs in a password manager — never
-> in a commit, an issue, a build log, or a screenshot. `Source/LicenseKeys.h`
-> (the public key + master digest) is gitignored for the same reason, and the
-> test suite activates with a throwaway key in `tests/TestMasterKey.h` so it
-> never needs the real one.
->
-> If it does get out, `GoaSynthKeygen --rotate-master` retires it without
-> touching the keypair, so no serial has to be re-issued: it rewrites the
-> stretched digest in `keys.txt` and in `Source/LicenseKeys.h`, and records the
-> change in `master_rotations.txt` (digests only, never the key). **Rebuild and
-> republish afterwards** — a build that already shipped keeps accepting the old
-> key, because the old digest is inside it, so rotation protects the next build
-> rather than the copies already sold. The digest ships in every binary, so
-> prefer the generated key over something memorable: an offline guess costs the
-> attacker one attempt per 64 SHA-256 rounds.
-
-### Fulfilling orders in bulk
-
-`GoaSynthFulfil` (also built alongside the plugin, also never shipped to buyers)
-turns the store's order export into signed licences: it scans a folder of
-`*.csv`/`*.json` exports, finds each buyer's machine ID, signs through the same
-`Keygen/KeygenCore.h` the keygen uses, and writes the `.goalicense` file plus a
-reply-ready `.eml` with it attached.
-
-```bash
-cmake --build build --config Release --target GoaSynthFulfil --parallel
-
-GoaSynthFulfil --inbox C:\goasynth\orders --out C:\goasynth\fulfilled \
-               --from "GoaSynth <orders@yourdomain>" --repo https://github.com/you/goasynth
-GoaSynthFulfil --inbox C:\goasynth\orders --watch --interval 60   # or leave it running
-GoaSynthFulfil --inbox C:\goasynth\orders --dry-run               # report only, sign nothing
-GoaSynthFulfil --status --out C:\goasynth\fulfilled               # everything issued so far
-```
-
-A `manifest.tsv` in the outbox makes each pass idempotent — a re-export, a crash
-or a long `--watch` session cannot issue a second serial — and anything ambiguous
-(no machine ID, or several plausible ones) lands in `needs-attention.tsv` rather
-than being signed. Refunds are handled end to end: a refunded order is taken out
-of the active ledger and recorded in `revoked_serials.txt` with the order number
-as its reason, its manifest row flips to `revoked`, and `activity.log` keeps the
-event. A buyer who buys again puts the same serial back in the active ledger (the
-signature is deterministic) and the pass appends a `restored` event to
-`revoked_serials.txt`, so `--list` and `--verify` stop calling a paying
-customer's serial revoked. The refund that pulled it stays on the record -
-the log is an append-only event stream, and a serial's state is its newest line.
-`GoaSynthKeygen --verify <serial>` on such a serial says so: *was revoked on
-<date> - refund - order 7001, later restored*.
-
-Revocation is bookkeeping, not enforcement: an activated copy keeps working
-because activation is offline. What it changes is which serials count as live
-licences you support and re-issue — and it is what lets you answer "was order
-7001 refunded?" months later, which `--unregister` (a transfer: erase the line)
-cannot. `--revoke <serial> [reason]` is the same operation by hand.
-
-Both seller tools take the keygen folder from `GOASYNTH_KEYGEN_DIR` when it is
-set, which is how `FulfilTest` runs against a throwaway keypair instead of the
-real one. `CHECKOUT.md` (in this folder) §3b has the workflow; `--help` lists
-the flags and the email placeholders.
-
-The keypair lives in `%APPDATA%\GoaSynth\Keygen\` (outside the repo). The
-plugin embeds only the **public** key and a stretched SHA-256 of the master
-key — the private key and master key never ship. `Source/LicenseKeys.h`
-(gitignored) holds the generated constants; a fresh checkout builds with a
-placeholder header that rejects all serials.
-
-**Buyer-ready license files (`.goalicense`)**: `--file` wraps the issued serial
-in a `GOA-LICENSE-1` text document. Send the buyer that one file instead of a
-serial — they double-click it and GoaSynth activates on the spot, or they
-press **IMPORT** on the activation screen and pick it. A file is
-interchangeable with its plain serial: same signature, same machine binding,
-same ledger — tampering with the informational lines cannot widen what it
-activates, and a file bound to another machine is refused.
-
-**Double-click helper** (`GoaSynthLicense.exe`, built alongside the plugin,
-ships to buyers): a VST3 is a DLL, so Windows cannot open files "with" the
-plugin — this small companion app owns the association instead. It registers
-`.goalicense` for the current user under HKCU (no admin, no installer) on
-first run, then double-clicks launch it and the file is activated through
-exactly the same code path as the plugin's IMPORT button, with a small window
-confirming the result (or showing the MACHINE ID to send you on failure).
-`GoaSynthLicense.exe --unregister` removes the association again;
-`--selftest` exercises register → verify → unregister for CI. If Windows
-still asks how to open the file, picking "GoaSynth license file" once makes
-the choice stick.
-
-The trial file lives beside the machine ledger in the shared public folder
-(`C:\Users\Public\Documents\GoaSynth\License\trial.txt`); `GOASYNTH_TRIAL_FILE`
-redirects it for tests. It is a plain timestamp, so it is hardening against
-honest users, not a determined cracker — the RSA-verified serial remains the
-real gate.
-
-The **master key** activates any machine when typed into the serial box —
-keep it private (it is never stored in plain text anywhere; only its salted,
-stretched digest is embedded, so the key cannot be extracted from binaries).
-If it is ever exposed, `GoaSynthKeygen --rotate-master` retires it while keeping
-every serial in the wild valid; only a leaked *keypair* would force a re-issue.
-An activation ledger in the shared public folder (`C:\Users\Public\Documents\
-GoaSynth\License\`) binds each serial to the first machine that activated it,
-so a second Windows account cannot re-use the same serial. The machine
-fingerprint mixes hostname, user, MAC addresses and the OS device id, so disk
-images that only clone hostname + accounts still get their own identity.
-
-**Transfers:** if a buyer re-installs Windows, changes hardware or sells the
-license on, lift the old binding with
-`GoaSynthKeygen --unregister <serial>` and issue a fresh serial for the new
-MACHINE ID. Inside the plugin, the licence file is only refreshed through
-`activate()`, and a deliberate deactivation also clears that machine's ledger
-line — so a serial can never be permanently locked by an old binding.
+GoaSynth is **free and open source**. The source in this repository is published under the
+GNU Affero General Public License v3.0 (AGPLv3, which is also the licence JUCE is used under here),
+and the compiled builds carry the same terms: use them, study the code, change it and share it.
+There is no price, no trial, no serial and no activation. See `LICENSE` and `docs/legal/eula.html`.
 
 ## Notes
 

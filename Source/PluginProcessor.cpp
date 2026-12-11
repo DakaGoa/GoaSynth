@@ -1,6 +1,5 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include "License.h"
 #include "UserPresets.h"
 #include "Presets.h"
 
@@ -8,17 +7,14 @@ GoaSynthAudioProcessor::GoaSynthAudioProcessor()
     : AudioProcessor (busProps()),
       apvts (*this, nullptr, "STATE", createParameterLayout())
 {
-    // Licensing: an unlicensed (or trial-expired) instance renders pure
-    // silence; within the 24 h trial everything works.
-    refreshLicensingState();
-    sessionSerial = licensed ? goa::License::storedSerial() : juce::String();
 #define BIND(x) synth.p.x = apvts.getRawParameterValue (param::x)
     BIND (osc1Wave); BIND (osc1Oct); BIND (osc1Fine); BIND (osc1Level);
     BIND (osc2Wave); BIND (osc2Oct); BIND (osc2Fine); BIND (osc2Level);
     BIND (osc1WtPos); BIND (osc2WtPos);
     BIND (osc1Pan); BIND (osc1Phase); BIND (osc1PRand);
     BIND (osc2Pan); BIND (osc2Phase); BIND (osc2PRand);
-    BIND (fmAmount);    BIND (subWave); BIND (subOct); BIND (subLevel); BIND (noiseLevel);
+    BIND (fmAmount);    BIND (subWave); BIND (subOct); BIND (subLevel);
+    BIND (subPhase);    BIND (subPRand); BIND (noiseLevel);
     BIND (noiseType);
     BIND (pulseWidth); BIND (oscSync); BIND (ringMod);
     BIND (uniVoices); BIND (uniDetune); BIND (uniSpread); BIND (drift);
@@ -47,6 +43,8 @@ GoaSynthAudioProcessor::GoaSynthAudioProcessor()
     BIND (revShimmer); BIND (duckAmt);
     BIND (macroA); BIND (macroB);
     BIND (modBank);
+    BIND (chorusEnabled); BIND (phaserEnabled); BIND (delayEnabled);
+    BIND (reverbEnabled); BIND (ottEnabled); BIND (movementEnabled); BIND (macroEnabled);
 #undef BIND
 
     // Restore the microtuning (.scl) from the last session, if any.
@@ -59,27 +57,6 @@ GoaSynthAudioProcessor::GoaSynthAudioProcessor()
 juce::AudioProcessor::BusesProperties GoaSynthAudioProcessor::busProps()
 {
     return BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true);
-}
-
-// One source of truth for the licensing flags: called from the constructor
-// and from processBlock so a trial expiring mid-session locks the instance
-// (pure silence) even when no editor timer is running. pendingPoke tells the
-// editor's timer to bring the activation screen up the moment this happens.
-void GoaSynthAudioProcessor::refreshLicensingState()
-{
-    const bool wasUsable = licensedFlag.load (std::memory_order_relaxed);
-
-    licensed = goa::License::isLicensed();
-    trial    = (! licensed) && goa::License::trialActive();
-
-    licensedFlag.store (licensed || trial, std::memory_order_relaxed);
-
-    // The transition the editor must react to is usable -> locked (mid-session
-    // trial expiry): flip the activation screen over the running UI. The other
-    // directions need no poke — a constructor-time lock has no editor yet, and
-    // a mid-session activation drives the UI through onActivated itself.
-    if (wasUsable && ! (licensed || trial))
-        pendingPoke.store (true, std::memory_order_relaxed);
 }
 
 bool GoaSynthAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -96,6 +73,7 @@ void GoaSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     totalSamplesRendered = 0;
 
     const juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
+    fxWasEnabled.fill (true);
     chorus.prepare (spec); chorus.reset();
     phaser.prepare (spec); phaser.reset();
     reverb.prepare (spec); reverb.reset();
@@ -245,6 +223,23 @@ void GoaSynthAudioProcessor::Ott::process (juce::AudioBuffer<float>& buffer,
     if (depth01 < 0.001f)                          // DSP bypass: dead cheap
         return;
 
+    // Hosts may send blocks larger than the prepareToPlay hint. Reuse the
+    // prepared scratch space in chunks rather than writing past its end or
+    // allocating on the audio thread (both can cause crackles/dropouts).
+    const int capacity = bLow.getNumSamples();
+    if (n > capacity)
+    {
+        for (int start = 0; start < n; start += capacity)
+        {
+            float* channels[] = { buffer.getWritePointer (0, start),
+                buffer.getNumChannels() > 1 ? buffer.getWritePointer (1, start) : nullptr };
+            juce::AudioBuffer<float> chunk (channels, juce::jmin (2, buffer.getNumChannels()),
+                                             juce::jmin (capacity, n - start));
+            process (chunk, depth01, low01, mid01, high01, outDb);
+        }
+        return;
+    }
+
     const float* inL = buffer.getReadPointer (0);
     const float* inR = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr;
     float* loL = bLow.getWritePointer (0);  float* loR = bLow.getWritePointer (1);
@@ -276,8 +271,11 @@ void GoaSynthAudioProcessor::Ott::process (juce::AudioBuffer<float>& buffer,
     // --- compress each band: fast attack / slow release, fixed threshold ----
     // One shared stereo envelope per band keeps the image intact.
     const float srF = (float) sr;
-    const float atk = std::exp (-1.0f / (0.004f * srF));    // ~4 ms
-    const float rel = std::exp (-1.0f / (0.120f * srF));    // ~120 ms
+    // This is y += coefficient * (x - y), NOT y = coefficient*y + ... .
+    // exp(-1/tau) here followed every sample (~0.995), modulating the audio
+    // waveform instead of its envelope and adding severe audible distortion.
+    const float atk = -std::expm1 (-1.0f / (0.004f * srF));    // ~4 ms
+    const float rel = -std::expm1 (-1.0f / (0.120f * srF));    // ~120 ms
     constexpr float threshold = 0.5f;                        // -6 dB
     constexpr float slope = 1.0f - 1.0f / 6.0f;              // 6:1 ratio
 
@@ -403,26 +401,6 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (numSamples <= 0)
         return;
 
-    // Unlicensed (or trial-expired): every sample of every block is zero.
-    // MIDI is swallowed so no voice state builds up either. The trial is
-    // re-checked here, not only at construction: "1 free day" must hold even
-    // for sessions that outlive it (or run headless, where the editor timer
-    // never fires). The first expired block returns before any synth work.
-    if (! licensedFlag.load (std::memory_order_relaxed))
-    {
-        buffer.clear();
-        midi.clear();
-        return;
-    }
-
-    refreshLicensingState();
-    if (! licensedFlag.load (std::memory_order_relaxed))   // trial just expired
-    {
-        buffer.clear();
-        midi.clear();
-        return;
-    }
-
     // Pick up wavetable edits from the UI (lock-free snapshot handoff).
     synth.commitWaves();
 
@@ -471,6 +449,34 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     }
 
     auto& p = synth.p;
+    const bool chorusOn = goa::ld (p.chorusEnabled) > 0.5f;
+    const bool phaserOn = goa::ld (p.phaserEnabled) > 0.5f;
+    const bool delayOn = goa::ld (p.delayEnabled) > 0.5f;
+    const bool reverbOn = goa::ld (p.reverbEnabled) > 0.5f;
+    const bool ottOn = goa::ld (p.ottEnabled) > 0.5f;
+    const bool movementOn = goa::ld (p.movementEnabled) > 0.5f;
+    const bool macrosOn = goa::ld (p.macroEnabled) > 0.5f;
+
+    // Reset on the audio thread only. Bypassing must also discard old tails,
+    // not freeze them until the next time the effect is enabled.
+    if (! chorusOn && fxWasEnabled[0]) chorus.reset();
+    if (! phaserOn && fxWasEnabled[1]) phaser.reset();
+    if (! delayOn && fxWasEnabled[2])
+    {
+        delayL.reset();
+        delayR.reset();
+        fbL = fbR = 0.0f;
+        delayTimeSmoothed.setCurrentAndTargetValue (computeDelaySamples());
+    }
+    if (! reverbOn && fxWasEnabled[3])
+    {
+        reverb.reset();
+        shRing.clear();
+        shW = 0;
+        shPhase = 0.0;
+    }
+    if (! ottOn && fxWasEnabled[4]) ott.reset();
+    fxWasEnabled = { chorusOn, phaserOn, delayOn, reverbOn, ottOn };
 
     // ---- modulation matrix: rebuild the engine-side slot snapshot ----------
     // Choice/int params -> ModMatrix slots; done once per block before voices
@@ -487,6 +493,10 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 bankB ? param::modBDst (i) : param::modDst (i)));
             s.amt = goa::ld (apvts.getRawParameterValue (
                 bankB ? param::modBAmt (i) : param::modAmt (i)));
+            // Mute macro routes, not the saved knob values. This also blocks
+            // CC 14/15 and existing curve/lag state from reviving a disabled macro.
+            if (! macrosOn && (s.src == 9 || s.src == 10))
+                s.amt = 0.0f;
             s.curve = (int) goa::ld (apvts.getRawParameterValue (param::modCurve (i)));
             s.lag = goa::ld (apvts.getRawParameterValue (param::modLag (i)));
         }
@@ -495,6 +505,16 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                             std::memory_order_relaxed);
         synth.macroB.store (goa::ld (apvts.getRawParameterValue (param::macroB)),
                             std::memory_order_relaxed);
+        // Voices normally publish the global FX mix. Without a playing voice
+        // an old macro value can linger over a delay/reverb tail, so republish
+        // the muted routing snapshot even when no voice will render this block.
+        if (! macrosOn)
+            synth.mod.publishGlobal (
+                synth.uiLfo1.load (std::memory_order_relaxed), synth.uiLfo2.load (std::memory_order_relaxed),
+                synth.uiEnvF.load (std::memory_order_relaxed), synth.uiEnvA.load (std::memory_order_relaxed),
+                synth.uiVelocity.load (std::memory_order_relaxed), synth.modWheel.load (std::memory_order_relaxed),
+                synth.uiAt.load (std::memory_order_relaxed), synth.shValue.load (std::memory_order_relaxed),
+                0.0f, 0.0f);
     }
 
     // ---- 16-step arp sequencer: injects transposed notes from the held key ----
@@ -676,6 +696,7 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // wet tail ducks while a lead plays and swells in the gaps. Block-rate
     // one-pole: fast enough to follow phrases, slow enough to breathe.
     float duckDip = 1.0f;
+    if (movementOn)
     {
         float peak = 0.0f;
         const float* dl = buffer.getReadPointer (0);
@@ -847,27 +868,34 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     juce::dsp::AudioBlock<float> block (buffer);
     juce::dsp::ProcessContextReplacing<float> ctx (block);
 
-    chorus.setRate (goa::ld (p.chorusRate));
-    chorus.setDepth (goa::ld (p.chorusDepth));
-    chorus.setCentreDelay (18.0f);
-    chorus.setFeedback (0.15f);
-    chorus.setMix (goa::ld (p.chorusMix));
-    chorus.process (ctx);
+    if (chorusOn)
+    {
+        chorus.setRate (goa::ld (p.chorusRate));
+        chorus.setDepth (goa::ld (p.chorusDepth));
+        chorus.setCentreDelay (18.0f);
+        chorus.setFeedback (0.15f);
+        chorus.setMix (goa::ld (p.chorusMix));
+        chorus.process (ctx);
+    }
 
     // Mod matrix global-FX destinations: voices published their summed
     // amounts into mod.globalFx (largest magnitude wins across voices), so
     // one LFO can sweep the shared delay/reverb/phaser from the matrix.
-    const float modPhMix = juce::jlimit (-0.5f, 0.5f,
-        synth.mod.globalFx.phMix.load (std::memory_order_relaxed));
-    phaser.setRate (goa::ld (p.phRate));
-    phaser.setDepth (goa::ld (p.phDepth));
-    phaser.setMix (juce::jlimit (0.0f, 1.0f, goa::ld (p.phMix) + modPhMix));
-    phaser.process (ctx);
+    if (phaserOn)
+    {
+        const float modPhMix = juce::jlimit (-0.5f, 0.5f,
+            synth.mod.globalFx.phMix.load (std::memory_order_relaxed));
+        phaser.setRate (goa::ld (p.phRate));
+        phaser.setDepth (goa::ld (p.phDepth));
+        phaser.setMix (juce::jlimit (0.0f, 1.0f, goa::ld (p.phMix) + modPhMix));
+        phaser.process (ctx);
+    }
 
     // OTT multiband squeeze sits after the phaser, before the delay/reverb.
     // Its depth is also a matrix destination (mdOttDepth), so an LFO or macro
     // can drive the squeeze amount.
-    ott.process (buffer,
+    if (ottOn)
+        ott.process (buffer,
                  juce::jlimit (0.0f, 1.0f,
                      goa::ld (apvts.getRawParameterValue (param::ottDepth))
                      + synth.mod.globalFx.ottDepth.load (std::memory_order_relaxed)),
@@ -876,6 +904,7 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                  goa::ld (apvts.getRawParameterValue (param::ottHigh)),
                  goa::ld (apvts.getRawParameterValue (param::ottOut)));
 
+    if (delayOn)
     {
         // Matrix destinations scale delay length (a * 2^oct), feedback and
         // mix around the knob values; everything clamped to legal ranges.
@@ -888,7 +917,11 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         // top octave, like analog BBD delays — stops harsh fizz buildup
         // at high feedback.
         const float g = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 5000.0 / currentSR);
-        delayTimeSmoothed.setTargetValue (computeDelaySamples() * std::exp2 (modDt * 2.0f));
+        // The base delay is bounded, but modulation can multiply it by four.
+        // Bound AFTER modulation too: out-of-range reads wrap/corrupt the tap.
+        const float delaySamples = juce::jlimit (8.0f, (float) juce::jmax (16, maxDelaySamples - 2),
+            computeDelaySamples() * std::exp2 (modDt * 2.0f));
+        delayTimeSmoothed.setTargetValue (delaySamples);
         float* left = buffer.getWritePointer (0);
         float* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : left;
         for (int i = 0; i < numSamples; ++i)
@@ -907,19 +940,22 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         }
     }
 
-    juce::dsp::Reverb::Parameters rp;
-    const float modRs = synth.mod.globalFx.revSize.load (std::memory_order_relaxed);
-    const float modRm = synth.mod.globalFx.revMix.load (std::memory_order_relaxed);
-    rp.roomSize = juce::jlimit (0.0f, 1.0f, goa::ld (p.revSize) + modRs);
-    rp.damping = goa::ld (p.revDamp);
-    rp.wetLevel = juce::jlimit (0.0f, 1.0f, goa::ld (p.revMix) + modRm);
-    rp.dryLevel = juce::jlimit (0.0f, 1.0f, 1.0f - (goa::ld (p.revMix) + modRm));
-    rp.width = 0.9f;
-    rp.freezeMode = 0.0f;
-    rp.wetLevel *= duckDip;     // FX duck: reverb tail ducks with the delay
+    if (reverbOn)
+    {
+        juce::dsp::Reverb::Parameters rp;
+        const float modRs = synth.mod.globalFx.revSize.load (std::memory_order_relaxed);
+        const float modRm = synth.mod.globalFx.revMix.load (std::memory_order_relaxed);
+        rp.roomSize = juce::jlimit (0.0f, 1.0f, goa::ld (p.revSize) + modRs);
+        rp.damping = goa::ld (p.revDamp);
+        rp.wetLevel = juce::jlimit (0.0f, 1.0f, goa::ld (p.revMix) + modRm);
+        rp.dryLevel = juce::jlimit (0.0f, 1.0f, 1.0f - (goa::ld (p.revMix) + modRm));
+        rp.width = 0.9f;
+        rp.freezeMode = 0.0f;
+        rp.wetLevel *= duckDip;     // FX duck: reverb tail ducks with the delay
 
-    reverb.setParameters (rp);
-    reverb.process (ctx);
+        reverb.setParameters (rp);
+        reverb.process (ctx);
+    }
 
     // ---- shimmer ------------------------------------------------------------
     // An octave-up copy of the reverb tail, blended back in by SHIM. A dual-
@@ -928,6 +964,7 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     // each enveloped by a complementary raised cosine so the sum is unity and
     // neither tap's wrap-around click is ever audible. Silent unless
     // revMix > 0 and SHIM > 0.
+    if (reverbOn)
     {
         const float shim = goa::ld (apvts.getRawParameterValue (param::revShimmer));
         const float revWet = goa::ld (apvts.getRawParameterValue (param::revMix));
@@ -1213,18 +1250,33 @@ void GoaSynthAudioProcessor::applyStateXml (const juce::XmlElement& xml)
         }
     }
     commitWaves();
-    apvts.replaceState (juce::ValueTree::fromXml (xml));
+    auto state = juce::ValueTree::fromXml (xml);
+    // Older presets/projects have no power parameters. Explicit ON defaults
+    // prevent a previously bypassed module from leaking into that old patch.
+    for (const auto* id : param::modulePowerIds)
+        if (! state.getChildWithProperty ("id", id).isValid())
+        {
+            juce::ValueTree power ("PARAM");
+            power.setProperty ("id", id, nullptr);
+            power.setProperty ("value", 1.0f, nullptr);
+            state.addChild (power, -1, nullptr);
+        }
+
+    // Master quality became a 3-way choice (OFF / 2X / 4X) in 1.7 and needs no
+    // migration here: the tree stores each parameter's RAW value, so a file
+    // written when masterHQ was an on/off switch (raw 0.0 / 1.0) still lands on
+    // OFF / 2X. Anything that read that value as a normalised proportion would
+    // turn every old "on" into 4X - twice the voice CPU the patch was saved
+    // with - so this is worth knowing before "fixing" it.
+    apvts.replaceState (state);
 }
 
 void GoaSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = stateToXml())
     {
-        // Skin choice + the serial this session is licensed with ride along
-        // with the session state (not in presets). A session file that was
-        // licensed on another machine will refuse to re-activate here.
+        // Skin choice rides along with the session state (not in presets).
         xml->setAttribute ("uiTheme", (int) goaui::activeTheme);
-        xml->setAttribute ("uiSerial", sessionSerial);
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -1235,12 +1287,6 @@ void GoaSynthAudioProcessor::setStateInformation (const void* data, int sizeInBy
     {
         goaui::themeForNextEditor = goaui::themeFromIndex (
             xml->getIntAttribute ("uiTheme", (int) goaui::themeUv));
-
-        // The serial tag is provenance only: a session saved on a licensed
-        // machine can never activate another machine, because activation only
-        // ever happens through License::activate() (signature + machine id +
-        // one-machine ledger). Unlicensed hosts stay silent regardless.
-        (void) xml->getStringAttribute ("uiSerial");
 
         applyStateXml (*xml);
     }

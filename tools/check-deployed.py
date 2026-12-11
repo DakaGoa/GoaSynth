@@ -89,7 +89,7 @@ CONTENT_TYPES = {
     ".xml": "xml",
 }
 
-USER_AGENT = "GoaSynth-check-deployed/1.0 (+https://github.com/Y4m4/GoaSynth)"
+USER_AGENT = "GoaSynth-check-deployed/1.0 (+https://github.com/DakaGoa/GoaSynth)"
 
 
 class StopAtRedirect(urllib.request.HTTPRedirectHandler):

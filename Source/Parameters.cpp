@@ -60,6 +60,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addC (param::subWave,    "Sub Wave", { "Square", "Sine", "Triangle" }, 0);
     addI (param::subOct,     "Sub Octave", -2, 0, 0);
     addF (param::subLevel,   "Sub Level", unitRange, 0.0f);
+    // The sub's start-phase pair, mirroring OSC A/B. P.RAND defaults on, which
+    // is what the sub always did, so existing patches keep their behaviour.
+    addF (param::subPhase,   "Sub Phase (deg)", phaseRange, 0.0f);
+    addB (param::subPRand,   "Sub Phase Random", true);
     addF (param::noiseLevel, "Noise Level", unitRange, 0.0f);
     // Noise character: white = brightness/hats, pink = -3 dB/oct natural tilt
     // (cymbals, air, wind, sea). Choice keeps the knob position meaningful
@@ -239,8 +243,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addF (param::fDrive, "Filter Drive", unitRange, 0.0f);
     addF (param::fFeedback, "Filter Feedback", unitRange, 0.0f);
 
-    // Master quality: 2x oversampled oscillator + filter path (antialiasing).
-    addB (param::masterHQ, "Master Quality (2x oversampling)", false);
+    // Master quality: oversampled oscillator + filter path (antialiasing).
+    // Was an on/off switch, now a 3-way choice with 2X on out of the box:
+    // aliasing is audible on a screaming lead, and 2X is the cheapest setting
+    // that fixes it. A state saved when this was a switch needs no migration
+    // (the tree stores raw values, so its 1.0 reads as index 1 = 2X).
+    addC (param::masterHQ, "Master Quality (Oversampling)", { "OFF", "2X", "4X" }, 1);
 
     // Modulation matrix: 8 routed slots (source -> destination, bipolar amount)
     // plus a per-slot curve + lag, and a full B bank of alternate routings.
@@ -272,6 +280,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     // A/B routing bank switch (macro buttons / automation momentary).
     addB (param::modBank, "Mod Matrix Bank B", false);
+
+    // Append rather than insert: preserve existing host parameter indices.
+    addB (param::chorusEnabled, "Chorus Enabled", true);
+    addB (param::phaserEnabled, "Phaser Enabled", true);
+    addB (param::delayEnabled, "Delay Enabled", true);
+    addB (param::reverbEnabled, "Reverb Enabled", true);
+    addB (param::ottEnabled, "OTT Enabled", true);
+    addB (param::movementEnabled, "Movement Enabled", true);
+    addB (param::macroEnabled, "Macros Enabled", true);
 
     return l;
 }

@@ -39,6 +39,13 @@ inline constexpr const char* ringMod = "ringMod";
 inline constexpr const char* subWave    = "subWave";
 inline constexpr const char* subOct     = "subOct";
 inline constexpr const char* subLevel   = "subLevel";
+
+// Sub start phase. The same pair OSC A and OSC B carry: PHASE picks a phase in
+// degrees, P.RAND rolls a fresh one per note. The sub used to be random-only,
+// so a patch that wanted a locked sub phase (a consistent attack transient)
+// had no way to ask for one.
+inline constexpr const char* subPhase   = "subPhase";
+inline constexpr const char* subPRand   = "subPRand";
 inline constexpr const char* noiseLevel = "noiseLevel";
 inline constexpr const char* noiseType  = "noiseType";    // choice: WHITE / PINK
 inline constexpr const char* uniVoices  = "uniVoices";
@@ -97,6 +104,19 @@ inline constexpr const char* lfo2Target = "lfo2Target";
 inline constexpr const char* lfo2Depth  = "lfo2Depth";
 inline constexpr const char* lfo2Unit   = "lfo2Unit";
 inline constexpr const char* lfo2Div    = "lfo2Div";
+
+// FX-row power switches. Defaults stay ON so older patches sound unchanged.
+inline constexpr const char* chorusEnabled = "chorusEnabled";
+inline constexpr const char* phaserEnabled = "phaserEnabled";
+inline constexpr const char* delayEnabled = "delayEnabled";
+inline constexpr const char* reverbEnabled = "reverbEnabled";
+inline constexpr const char* ottEnabled = "ottEnabled";
+inline constexpr const char* movementEnabled = "movementEnabled";
+inline constexpr const char* macroEnabled = "macroEnabled";
+inline constexpr const char* modulePowerIds[] = {
+    chorusEnabled, phaserEnabled, delayEnabled, reverbEnabled,
+    ottEnabled, movementEnabled, macroEnabled
+};
 
 inline constexpr const char* chorusRate  = "chorusRate";
 inline constexpr const char* chorusDepth = "chorusDepth";
@@ -207,8 +227,10 @@ inline constexpr const char* analogAmt = "analogAmt";
 inline constexpr const char* fDrive    = "fDrive";
 inline constexpr const char* fFeedback = "fFeedback";
 
-// Master quality: renders the oscillator + filter path at 2x oversampling
-// (halves aliasing in the audible band) at the cost of extra CPU.
+// Master quality: renders the oscillator + filter path at 2x or 4x
+// oversampling (cuts the aliasing in the audible band) at the cost of extra
+// CPU. A choice, so the index arrives as 0 = OFF, 1 = 2X, 2 = 4X; 2X is the
+// default.
 inline constexpr const char* masterHQ = "masterHQ";
 
 // Modulation matrix: 8 slots, each a source + destination + bipolar amount,

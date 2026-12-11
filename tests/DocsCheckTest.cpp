@@ -154,24 +154,23 @@ int main()
 
         expect (! r.fatal, "clean tree: the guard could not run at all");
         expect (r.checks == 8, "clean tree: expected 8 checks to run, got " + std::to_string (r.checks));
+
         report ("clean docs/ + Source/", r.problems, false);
     }
 
-    // ---- 1. the price drifts out of step with the config -------------------
+    // ---- 1. a price appears on a page ---------------------------------------
     if (! buildTree())
         return 2;
 
     {
-        const int n = replaceAll (docs / "app.js", std::string (euro) + "15", std::string (euro) + "25");
-        expect (n == 1, "price drift: expected exactly one CONFIG.price to rewrite, found "
-                        + std::to_string (n));
+        std::ofstream out (docs / "goasynth" / "index.html", std::ios::binary | std::ios::app);
+        out << std::string ("\n<p>Only ") + euro + "15 for a licence.</p>\n";
+        out.close();
 
         const auto r = scan (docs, root);
-        expect (anyProblemContains (r.problems, "would quote two different prices"),
-                "price drift: a page quoting a different price was not reported");
-        expect (anyProblemContains (r.problems, "eula.html") || anyProblemContains (r.problems, "terms.html"),
-                "price drift: the legal pages were not scanned for the price");
-        report ("price drift", r.problems, true);
+        expect (anyProblemContains (r.problems, "but GoaSynth is free"),
+                "price: a euro amount on a free plugin's page was not reported");
+        report ("price on a free plugin", r.problems, true);
     }
 
     // ---- 2. a preset family changes count in the plugin --------------------
@@ -226,9 +225,9 @@ int main()
         return 2;
 
     {
-        std::ofstream out (src / "License.cpp", std::ios::binary | std::ios::app);
+        std::ofstream out (src / "AiCloudGen.cpp", std::ios::binary | std::ios::app);
         out << "\n// injected by DocsCheckTest: a new local file\n"
-               "static juce::File scratchCache() { return licenseDir().getChildFile (\"secret_cache.bin\"); }\n";
+               "static juce::File scratchCache() { return juce::File().getChildFile (\"secret_cache.bin\"); }\n";
         out.close();
 
         const auto r = scan (docs, root);
@@ -237,18 +236,19 @@ int main()
         report ("storage drift", r.problems, true);
     }
 
-    // ---- 5. the trial length changes --------------------------------------
+    // ---- 5. a trial promise appears on the page ----------------------------
     if (! buildTree())
         return 2;
 
     {
-        const int n = replaceAll (src / "License.h", "trialHours = 24", "trialHours = 48");
-        expect (n == 1, "trial drift: expected one trialHours constant, found " + std::to_string (n));
+        std::ofstream out (docs / "goasynth" / "index.html", std::ios::binary | std::ios::app);
+        out << "\n<p>Enjoy the 24-hour trial.</p>\n";
+        out.close();
 
         const auto r = scan (docs, root);
-        expect (anyProblemContains (r.problems, "48 hours"),
-                "trial drift: a page still promising the old trial length was not reported");
-        report ("trial drift", r.problems, true);
+        expect (anyProblemContains (r.problems, "the plugin has no trial"),
+                "trial: a page promising a trial the plugin does not have was not reported");
+        report ("trial promised", r.problems, true);
     }
 
     // ---- 6. the canonical address splits across two hosts ------------------
@@ -279,8 +279,8 @@ int main()
 
     {
         const int n = replaceAll (docs / "sitemap.xml",
-                                  "<loc>https://dakagoa.github.io/GoaSynth/legal/refunds.html</loc>",
-                                  "<loc>https://dakagoa.github.io/GoaSynth/legal/refunds-2.html</loc>");
+                                  "<loc>https://dakagoa.github.io/GoaSynth/legal/terms.html</loc>",
+                                  "<loc>https://dakagoa.github.io/GoaSynth/legal/terms-2.html</loc>");
         expect (n == 1, "sitemap drift: expected exactly one <loc> entry to rewrite, found "
                         + std::to_string (n));
 

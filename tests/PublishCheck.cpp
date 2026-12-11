@@ -48,7 +48,7 @@ const std::set<std::string> allowlist =
 {
     ".nojekyll",
     "app.js",
-    "index.html",                 // DakaGoaAudio's two-plugin landing page
+    "index.html",                 // DakaGoaAudio's landing page and its plugin cards
     "goasynth/index.html",        // GoaSynth's complete product page
     "styles.css",
     "assets/ui-overview.png",
@@ -69,9 +69,18 @@ const std::set<std::string> allowlist =
     "assets/gacidbase-circuit.png",
     "assets/gacidbase-tools.png",
     "assets/gacidbase-logo.png",
+    "gsidechain/index.html",      // the free mix tools, linked from the landing page's cards
+    "gkickhealer/index.html",
+    "gmaster/index.html",
+    "gaether/index.html",
+    "assets/gsidechain-ui.png",
+    "assets/gkickhealer-ui.png",
+    "assets/gmaster-ui.png",
+    "assets/gmaster-kickbass.png",
+    "assets/gaether-432.png",
+    "assets/gaether-live.png",
     "legal/eula.html",
     "legal/privacy.html",
-    "legal/refunds.html",
     "legal/terms.html"
 };
 

@@ -3,23 +3,25 @@
 // plugin instance, and compare everything back.
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
+#include <juce_dsp/juce_dsp.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <set>
+#include <utility>
+#include <vector>
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "FakePlayHead.h"
 #include "AiCloudGen.h"
+#include "SecretStore.h"
 #include "LearnedPatches.h"
-#include "License.h"
 #include "UserPresets.h"
 #include "AiPatchGen.h"
 #include "Tuning.h"
 #include "Presets.h"
-#include "TestMasterKey.h"   // throwaway master key for the suite (see the header)
 
 // A valid serial for this dev machine, issued by the keygen during --init
 // self-tests. Uses a raw literal so MSVC's 4100-analyser rules stay quiet.
@@ -50,19 +52,6 @@ int main()
     // factory-preset table's static initializer and the phase render buffers
     // together overflowed the default 1 MB Windows main-thread stack.
 
-    // ---- license sandbox: activate once up front so every processor below
-    // renders; the dedicated licensing block re-tests all paths explicitly.
-    // Real license storage is never touched (env overrides point at temp files).
-    const juce::File lic = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                               .getChildFile ("goasynth_test_lic.txt");
-    const juce::File led = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                               .getChildFile ("goasynth_test_led.txt");
-    const juce::File trial = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                 .getChildFile ("goasynth_test_trial.txt");
-    lic.deleteFile();
-    led.deleteFile();
-    trial.deleteFile();
-
     // juce_core has no portable setter for the process environment. On Windows
     // _putenv stores the pointer it is given rather than copying the string, so
     // the text has to outlive the call: a std::deque keeps every element's
@@ -79,9 +68,6 @@ int main()
         setenv (name, value.toRawUTF8(), 1);
        #endif
     };
-    putEnv ("GOASYNTH_LICENSE_FILE", lic.getFullPathName());
-    putEnv ("GOASYNTH_LEDGER_FILE",  led.getFullPathName());
-    putEnv ("GOASYNTH_TRIAL_FILE",   trial.getFullPathName());
 
     // Preset-bank sandbox. Several blocks below save presets into the bank to
     // exercise the scan / shadow / shared rules. Without these overrides those
@@ -104,18 +90,6 @@ int main()
                      "into the real bank\n",
                      (const char*) userpresets::presetsDir().getFullPathName().toRawUTF8());
         return 1;
-    }
-
-    goa::License::setTestMachineId ("2D6EFDDAA1AC30F510C8");
-    {
-        juce::String err;
-        if (! goa::License::activate (GOA_TEST_MASTER_KEY, err))
-        {
-            std::printf ("license: master activation failed: %s\n", (const char*) err.toRawUTF8());
-            ++fails;
-        }
-        if (goa::License::storedSerial().contains (GOA_TEST_MASTER_KEY))
-            std::printf ("license: master key leaked to disk\n"), ++fails;
     }
 
     phase ("preset round-trip: build state");
@@ -825,6 +799,222 @@ int main()
         }
     }
 
+    phase ("FX module power / audio bypass / state compatibility");
+    {
+        auto set = [] (GoaSynthAudioProcessor& r, const char* id, float value)
+        {
+            auto* p = r.apvts.getParameter (id);
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+        };
+        // Fixed phase, no noise or random drift: compare actual output samples,
+        // not just stored parameters or the appearance of the controls.
+        auto render = [&] (int module, int mode)
+        {
+            GoaSynthAudioProcessor r;
+            set (r, param::osc1PRand, 0.0f);
+            set (r, param::osc2PRand, 0.0f);
+            set (r, param::drift, 0.0f);
+            set (r, param::analogAmt, 0.0f);
+            set (r, param::uniDetune, 0.0f);
+            set (r, param::uniSpread, 0.0f);
+            set (r, param::uniVoices, module == 5 ? 5.0f : 1.0f);
+            set (r, param::masterGain, -12.0f);
+            if (mode != 0)
+            {
+                switch (module)
+                {
+                    case 0: set (r, param::chorusMix, 0.8f); break;
+                    case 1: set (r, param::phMix, 0.8f); break;
+                    case 2:
+                        set (r, param::delayMix, 0.8f);
+                        set (r, param::delaySync, 0.0f);
+                        set (r, param::delayTime, 30.0f);
+                        set (r, param::delayFb, 0.7f);
+                        break;
+                    case 3:
+                        set (r, param::revMix, 0.8f);
+                        set (r, param::revShimmer, 0.8f);
+                        break;
+                    case 4: set (r, param::ottDepth, 0.9f); set (r, param::ottOut, 6.0f); break;
+                    case 5:
+                        set (r, param::uniDetune, 40.0f);
+                        set (r, param::uniSpread, 1.0f);
+                        set (r, param::drift, 0.8f);
+                        set (r, param::duckAmt, 0.8f);
+                        break;
+                    case 6:
+                        set (r, param::macroA, 1.0f);
+                        set (r, param::macroB, 1.0f);
+                        break;
+                }
+            }
+            // Macro modulation directly targets the bypassed FX too. Disabling
+            // a module must win over the matrix, not just set its mix knob to 0.
+            if (module >= 1 && module <= 4)
+            {
+                const int dests[] = { 0, param::mdPhMix, param::mdDelayMix, param::mdRevMix, param::mdOttDepth };
+                set (r, param::modSrc (0).toRawUTF8(), 9.0f);
+                set (r, param::modDst (0).toRawUTF8(), (float) dests[module]);
+                set (r, param::modAmt (0).toRawUTF8(), 0.6f);
+                set (r, param::macroA, 1.0f);
+            }
+            if (module == 6)
+            {
+                for (int slot = 0; slot < 2; ++slot)
+                {
+                    set (r, param::modSrc (slot).toRawUTF8(), (float) (9 + slot));
+                    set (r, param::modDst (slot).toRawUTF8(), (float) param::mdCutoff);
+                    set (r, param::modAmt (slot).toRawUTF8(), 0.5f);
+                    set (r, param::modLag (slot).toRawUTF8(), 0.7f);
+                    set (r, param::modCurve (slot).toRawUTF8(), 1.0f);
+                }
+            }
+            // Use a truly bypassed dry reference. A JUCE chorus at mix=0
+            // still runs its startup mix smoother and is not dry initially.
+            if (mode != 2) set (r, param::modulePowerIds[module], 0.0f);
+            r.prepareToPlay (48000.0, 512);
+            std::vector<float> samples;
+            juce::AudioBuffer<float> buf (2, 512);
+            for (int block = 0; block < 40; ++block)
+            {
+                juce::MidiBuffer midi;
+                if (block == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                buf.clear();
+                r.processBlock (buf, midi);
+                for (int ch = 0; ch < 2; ++ch)
+                    samples.insert (samples.end(), buf.getReadPointer (ch), buf.getReadPointer (ch) + 512);
+            }
+            return samples;
+        };
+        for (int module = 0; module < 7; ++module)
+        {
+            const auto dry = render (module, 0);
+            const auto off = render (module, 1);
+            const auto on = render (module, 2);
+            double bypassDiff = 0.0, enabledDiff = 0.0;
+            for (size_t i = 0; i < dry.size(); ++i)
+            {
+                bypassDiff = juce::jmax (bypassDiff, (double) std::abs (dry[i] - off[i]));
+                enabledDiff += std::abs (dry[i] - on[i]);
+            }
+            std::printf ("power: %s off max error %.9f, enabled difference %.5f\n",
+                         param::modulePowerIds[module], bypassDiff, enabledDiff);
+            if (bypassDiff > 1.0e-6 || enabledDiff < 0.01)
+                std::printf ("power: bypass not transparent or enabled module inaudible\n"), ++fails;
+        }
+
+        GoaSynthAudioProcessor source, restored;
+        set (source, param::delayMix, 0.73f);
+        for (const auto* id : param::modulePowerIds) set (source, id, 0.0f);
+        juce::MemoryBlock state;
+        source.getStateInformation (state);
+        restored.setStateInformation (state.getData(), (int) state.getSize());
+        for (const auto* id : param::modulePowerIds)
+            if (restored.apvts.getParameter (id)->getValue() != 0.0f)
+                std::printf ("power: project lost %s bypass\n", id), ++fails;
+        if (std::abs (goa::ld (restored.apvts.getRawParameterValue (param::delayMix)) - 0.73f) > 1.0e-6f)
+            std::printf ("power: saved delay setting was lost\n"), ++fails;
+        auto preset = source.stateToXml();
+        restored.applyStateXml (*preset);
+        for (const auto* id : param::modulePowerIds)
+            if (restored.apvts.getParameter (id)->getValue() != 0.0f)
+                std::printf ("power: preset lost %s bypass\n", id), ++fails;
+        // Simulate a preset from before these parameters existed.
+        for (const auto* id : param::modulePowerIds)
+            for (auto* child : preset->getChildIterator())
+                if (child->getStringAttribute ("id") == id)
+                {
+                    preset->removeChildElement (child, true);
+                    break;
+                }
+        restored.applyStateXml (*preset);
+        for (const auto* id : param::modulePowerIds)
+            if (restored.apvts.getParameter (id)->getValue() != 1.0f)
+                std::printf ("power: old preset left %s disabled\n", id), ++fails;
+
+        // Master quality became a 3-way choice (OFF / 2X / 4X) in 1.7. The state
+        // tree stores each parameter's RAW value, so a file written while this
+        // was an on/off switch (0.0 / 1.0) must still land on OFF / 2X - the
+        // oversampling the project was saved with, not the 4X its 1.0 would mean
+        // if it were read as a normalised proportion (twice the voice CPU, and
+        // a cleaner top end than the patch was tuned in). Pin both directions.
+        {
+            auto legacyOn = source.stateToXml();
+            for (auto* child : legacyOn->getChildIterator())
+                if (child->getStringAttribute ("id") == param::masterHQ)
+                    child->setAttribute ("value", 1.0f);
+            restored.applyStateXml (*legacyOn);
+            const float on = restored.apvts.getParameter (param::masterHQ)->getValue();
+            if (std::abs (on - 0.5f) > 1.0e-6f)   // 0.5 normalised = choice index 1
+                std::printf ("hq: a switch-era state's \"on\" loaded as %.2f, expected 2X\n",
+                             (double) on), ++fails;
+
+            auto legacyOff = source.stateToXml();
+            for (auto* child : legacyOff->getChildIterator())
+                if (child->getStringAttribute ("id") == param::masterHQ)
+                    child->setAttribute ("value", 0.0f);
+            restored.applyStateXml (*legacyOff);
+            if (restored.apvts.getParameter (param::masterHQ)->getValue() > 0.5f)
+                std::printf ("hq: a switch-era state's \"off\" turned oversampling on\n"), ++fails;
+        }
+
+        // With no voice playing, bypassing macros must clear their last
+        // published global-FX amount as well (otherwise tails stay modulated).
+        {
+            GoaSynthAudioProcessor r;
+            set (r, param::modSrc (0).toRawUTF8(), 9.0f);
+            set (r, param::modDst (0).toRawUTF8(), (float) param::mdDelayMix);
+            set (r, param::modAmt (0).toRawUTF8(), 1.0f);
+            r.synth.mod.globalFx.delayMix.store (0.6f);
+            set (r, param::macroEnabled, 0.0f);
+            r.prepareToPlay (48000.0, 512);
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::controllerEvent (1, 14, 127), 0);
+            r.processBlock (buf, midi);
+            if (r.synth.mod.globalFx.delayMix.load() != 0.0f || r.synth.mod.slots[0].amt != 0.0f)
+                std::printf ("power: disabled macros retained a route with no voice playing\n"), ++fails;
+        }
+
+        // Kill delay/reverb tails, then turn them back on while no notes play.
+        // Neither frozen feedback nor shimmer may reappear.
+        for (const auto* id : { param::delayEnabled, param::reverbEnabled })
+        {
+            GoaSynthAudioProcessor r;
+            set (r, param::ampR, 0.001f);
+            set (r, param::delayMix, 0.8f);
+            set (r, param::delaySync, 0.0f);
+            set (r, param::delayTime, 30.0f);
+            set (r, param::revMix, 0.8f);
+            set (r, param::revShimmer, 0.8f);
+            set (r, param::delayEnabled, id == param::delayEnabled ? 1.0f : 0.0f);
+            set (r, param::reverbEnabled, id == param::reverbEnabled ? 1.0f : 0.0f);
+            r.prepareToPlay (48000.0, 512);
+            juce::AudioBuffer<float> buf (2, 512);
+            for (int block = 0; block < 12; ++block)
+            {
+                juce::MidiBuffer m;
+                if (block == 0) m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                if (block == 8) m.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+                buf.clear(); r.processBlock (buf, m);
+            }
+            if (buf.getMagnitude (0, 512) < 1.0e-6f)
+                std::printf ("power: tail test did not seed an audible tail\n"), ++fails;
+            set (r, id, 0.0f);
+            for (int block = 0; block < 3; ++block)
+            { juce::MidiBuffer m; buf.clear(); r.processBlock (buf, m); }
+            if (buf.getMagnitude (0, 512) > 1.0e-6f)
+                std::printf ("power: bypass did not silence tail\n"), ++fails;
+            set (r, id, 1.0f);
+            for (int block = 0; block < 40; ++block)
+            {
+                juce::MidiBuffer m; buf.clear(); r.processBlock (buf, m);
+                if (buf.getMagnitude (0, 512) > 1.0e-6f)
+                { std::printf ("power: old tail revived for %s\n", id); ++fails; break; }
+            }
+        }
+    }
+
     phase ("render smoke");
     // ---- render smoke: DSP chain stays finite and bounded ---------------------
     {
@@ -1225,219 +1415,11 @@ int main()
         goaui::setTheme (goaui::themeUv, nullptr);   // leave the house look active
     }
 
-    phase ("licensing paths");
-    // ---- licensing: all activation paths -----------------------------------
+    phase ("stuck-note rescue");
     {
-        // 1) Activated by the master key at startup; deactivating drops it.
-        if (! goa::License::isLicensed())
-            std::printf ("license: master activation did not persist\n"), ++fails;
-        goa::License::deactivate();
-        if (goa::License::isLicensed())
-            std::printf ("license: deactivate() left a license behind\n"), ++fails;
-
-        // 2) A serial for another machine is refused.
-        goa::License::setTestMachineId ("0123456789ABCDEF0123");
-        juce::String err;
-        if (goa::License::activate (devSerialText, err))
-            std::printf ("license: foreign-machine serial was accepted\n"), ++fails;
-
-        // 3) The correct machine's serial activates...
-        const juce::String devId = "2D6EFDDAA1AC30F510C8";
-        goa::License::setTestMachineId (devId);
-        juce::String err2;
-        if (! goa::License::activate (devSerialText, err2))
-        {
-            std::printf ("license: valid serial refused: %s\n", (const char*) err2.toRawUTF8());
-            ++fails;
-        }
-        else
-        {
-            if (! goa::License::isLicensed())
-                std::printf ("license: activation did not persist\n"), ++fails;
-
-            // 4) ...but the same serial on ANOTHER machine is blocked by the
-            //    one-machine ledger. The deactivation on THIS machine lifts
-            //    THIS machine's binding (transfers), which is why the foreign
-            //    machine's ledger check must still fire.
-            goa::License::deactivate();
-            {
-                // Prove the lift really happened: the same serial activates
-                // on the same machine again without being "used elsewhere".
-                goa::License::setTestMachineId (devId);
-                if (! goa::License::activate (devSerialText, err2))
-                    std::printf ("license: deactivate did not lift the machine binding\n"), ++fails;
-                goa::License::deactivate();
-                goa::License::setTestMachineId ("FEDCBA98765432100123");
-            }
-            juce::String err3;
-            if (goa::License::activate (devSerialText, err3))
-                std::printf ("license: ledger failed to block a bound serial\n"), ++fails;
-        }
-
-        // 4b) Copy/paste tolerance: the same serial with cosmetic dashes inside
-        //     the signature half must still activate — users paste serials as
-        //     pretty-printed or word-wrapped by emails and consoles. Forgery is
-        //     still impossible: the signature check, not the dash layout, is
-        //     the security boundary.
-        goa::License::setTestMachineId (devId);
-        {
-            const juce::String body = juce::String (devSerialText).substring (5);
-            const int d = body.indexOfChar ('-');
-            juce::String wrapped;
-            const juce::String sig = body.substring (d + 1);
-            for (int i = 0; i < sig.length(); i += 16)
-            {
-                if (i > 0) wrapped << "-";
-                wrapped << sig.substring (i, i + 16);
-            }
-
-            juce::String errWrap;
-            if (! goa::License::activate ("GOA1-" + body.substring (0, d) + "-" + wrapped, errWrap))
-                std::printf ("license: dash-wrapped serial refused: %s\n", (const char*) errWrap.toRawUTF8()), ++fails;
-            goa::License::deactivate();
-        }
-
-        // 5) The raw master key activates any machine...
-        goa::License::deactivate();
-        goa::License::setTestMachineId ("ABCD0123456789EFABCD");
-        juce::String err4;
-        if (! goa::License::activate (GOA_TEST_MASTER_KEY, err4))
-        {
-            std::printf ("license: master key refused: %s\n", (const char*) err4.toRawUTF8());
-            ++fails;
-        }
-
-        // 6) Garbage is refused everywhere.
-        goa::License::deactivate();
-        juce::String err5;
-        if (goa::License::activate ("GOA1-0000-DEAD-BEEF", err5))
-            std::printf ("license: garbage serial accepted\n"), ++fails;
-
-        goa::License::deactivate();
-        goa::License::setTestMachineId ("");   // restore the real machine id
-
-        // 7) .goalicense files: a valid file activates, tampered files and
-        //    garbage don't, and a file bound to another machine is refused.
-        goa::License::setTestMachineId (devId);
-        const juce::File licFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                       .getChildFile ("goasynth_test.goalicense");
-        licFile.deleteFile();
-
-        if (! juce::String (goa::License::makeLicenseFile (devSerialText, "roundtrip")).startsWith (goa::License::fileMagic))
-            std::printf ("license: file template lost its magic line\n"), ++fails;
-
-        licFile.replaceWithText (goa::License::makeLicenseFile (devSerialText, "test studio PC"));
-        juce::String errF;
-        if (! goa::License::activateFile (licFile, errF))
-            std::printf ("license: valid .goalicense refused: %s\n", (const char*) errF.toRawUTF8()), ++fails;
-        else if (! goa::License::isLicensed())
-            std::printf ("license: .goalicense activation did not persist\n"), ++fails;
-        goa::License::deactivate();
-
-        licFile.replaceWithText (goa::License::makeLicenseFile (devSerialText, "t").replace ("serial:", "serialX:"));
-        if (goa::License::activateFile (licFile, errF))
-            std::printf ("license: file without a serial line was accepted\n"), ++fails;
-
-        licFile.replaceWithText ("hello world, not a license");
-        if (goa::License::activateFile (licFile, errF))
-            std::printf ("license: garbage file was accepted\n"), ++fails;
-
-        goa::License::setTestMachineId ("0123456789ABCDEF0123");
-        licFile.replaceWithText (goa::License::makeLicenseFile (devSerialText, "someone else"));
-        if (goa::License::activateFile (licFile, errF))
-            std::printf ("license: foreign .goalicense was accepted\n"), ++fails;
-
-        goa::License::setTestMachineId ("");
-        licFile.deleteFile();
-
-        // 8) Trial: fresh stamp = active, 24 h old = expired, and an expired
-        //    instance renders silence exactly like an unlicensed one.
-        goa::License::setTestMachineId (devId);
-        goa::License::deactivate();
-        goa::License::setTrialTestStart (0);   // stamp now
-        if (! goa::License::trialActive())
-            std::printf ("license: fresh trial is not active\n"), ++fails;
-
-        {
-            GoaSynthAudioProcessor tr;
-            tr.prepareToPlay (48000.0, 256);
-            tr.uiNoteOn (48, 1.0f);
-
-            juce::AudioBuffer<float> buf (2, 256);
-            juce::MidiBuffer emptyMidi;
-            double peak = 0.0;
-            for (int blk = 0; blk < 30; ++blk)
-            {
-                buf.clear();
-                tr.processBlock (buf, emptyMidi);
-                for (int ch = 0; ch < 2; ++ch)
-                    for (int i = 0; i < buf.getNumSamples(); ++i)
-                        peak = juce::jmax (peak, (double) std::fabs (buf.getSample (ch, i)));
-            }
-            if (peak < 1.0e-3)
-                std::printf ("license: trial instance produced no audio\n"), ++fails;
-        }
-
-        goa::License::setTrialTestStart (juce::Time::currentTimeMillis() / 1000 - 25 * 3600);
-        if (goa::License::trialActive())
-            std::printf ("license: expired trial is still active\n"), ++fails;
-
-        {
-            GoaSynthAudioProcessor exp;
-            exp.prepareToPlay (48000.0, 256);
-
-            juce::AudioBuffer<float> buf (2, 256);
-            for (int ch = 0; ch < 2; ++ch)
-                buf.setSample (ch, 10, 0.5f);
-            juce::MidiBuffer emptyMidi;
-            exp.processBlock (buf, emptyMidi);
-
-            for (int ch = 0; ch < 2; ++ch)
-                if (buf.getSample (ch, 10) != 0.0f)
-                    std::printf ("license: expired-trial instance produced audio\n"), ++fails;
-        }
-
-        // 8b) Trial expiring mid-session: an instance armed during the trial
-        //     must lock itself on the first block after the window ends,
-        //     even headless (processBlock re-checks the stamp; the editor
-        //     timer only paints the result).
-        goa::License::setTrialTestStart (0);   // fresh 24 h window again
-        {
-            GoaSynthAudioProcessor mid;
-            mid.prepareToPlay (48000.0, 256);
-            mid.uiNoteOn (48, 1.0f);
-
-            juce::AudioBuffer<float> buf (2, 256);
-            juce::MidiBuffer emptyMidi;
-            buf.clear();
-            mid.processBlock (buf, emptyMidi);
-            if (! mid.licensedFlag.load())
-                std::printf ("license: mid-life trial instance started locked\n"), ++fails;
-
-            goa::License::setTrialTestStart (juce::Time::currentTimeMillis() / 1000 - 25 * 3600);
-            buf.clear();
-            mid.processBlock (buf, emptyMidi);
-            if (mid.licensedFlag.load())
-                std::printf ("license: mid-session expiry did not lock the instance\n"), ++fails;
-            if (! mid.pendingPoke.load())
-                std::printf ("license: mid-session expiry did not poke the editor\n"), ++fails;
-            for (int ch = 0; ch < 2; ++ch)
-                for (int i = 0; i < buf.getNumSamples(); ++i)
-                    if (buf.getSample (ch, i) != 0.0f)
-                        std::printf ("license: mid-session expiry still produced audio\n"), ++fails;
-        }
-
-        // A real license supersedes the trial readout entirely.
-        goa::License::activate (GOA_TEST_MASTER_KEY, errF);
-        if (goa::License::trialTimeLeft() != "active")
-            std::printf ("license: trial readout not 'active' when licensed\n"), ++fails;
-        goa::License::deactivate();
-        goa::License::setTestMachineId ("");
-
-        // 9) Stuck-note rescue: a UI note-on that never sees its note-off
+        // Stuck-note rescue: a UI note-on that never sees its note-off
         //    (editor window closed mid-note, swallowed mouse-up) must still
         //    be silenced by the queued note-off rescue.
-        goa::License::activate (GOA_TEST_MASTER_KEY, errF);
         {
             GoaSynthAudioProcessor r;
             r.prepareToPlay (48000.0, 512);
@@ -1460,14 +1442,14 @@ int main()
 
             r.uiNoteOn (60, 0.9f);
             if (r.uiHeldCount() != 1)
-                std::printf ("license: uiHeldCount did not track a note-on\n"), ++fails;
+                std::printf ("state: uiHeldCount did not track a note-on\n"), ++fails;
             if (! (runPeak (5) > 0.001))
-                std::printf ("license: rescue-probe instance produced no audio\n"), ++fails;
+                std::printf ("state: rescue-probe instance produced no audio\n"), ++fails;
 
             // The editor destructor calls this; simulate a window closed mid-note.
             r.releaseAllUiNotes();
             if (r.uiHeldCount() != 0)
-                std::printf ("license: releaseAllUiNotes left held notes behind\n"), ++fails;
+                std::printf ("state: releaseAllUiNotes left held notes behind\n"), ++fails;
 
             // Flush the rescue delivery and let the natural release tail (default
             // 0.4 s) decay; only then must the output be truly silent. A note
@@ -1483,58 +1465,12 @@ int main()
                         tailPk = juce::jmax (tailPk, (double) std::fabs (buf.getSample (ch, i)));
             }
             if (tailPk > 1.0e-4)
-                std::printf ("license: stuck note survived releaseAllUiNotes\n"), ++fails;
+                std::printf ("state: stuck note survived releaseAllUiNotes\n"), ++fails;
         }
-        goa::License::deactivate();
-
-        // Reset the sandbox FILES, but keep the env overrides in place.
-        //
-        // This used to also _putenv each variable to empty, which dropped the
-        // process back onto the real paths for the remaining ~400 lines of the
-        // suite. Everything below still activates (see the vowel-filter probe),
-        // so that silently wrote the developer's own
-        // %APPDATA%/GoaSynth/license.txt and - worse - bound test serials into
-        // the MACHINE-WIDE ledger at C:\Users\Public\Documents\GoaSynth\License
-        // \machines.txt, which every Windows account on the PC shares. A test
-        // must not spend a real machine binding. Deleting the temp files is all
-        // that is needed to put the store back to "not licensed".
-        lic.deleteFile();
-        led.deleteFile();
-        trial.deleteFile();
     }
 
-    // Unlicensed instances must render silence.
+    // A free instance renders audio (smoke check through the real path).
     {
-        GoaSynthAudioProcessor locked;
-        juce::AudioBuffer<float> buf (2, 512);
-        for (int ch = 0; ch < 2; ++ch)
-            for (int i = 0; i < 512; ++i)
-                buf.setSample (ch, i, 0.37f * (float) (ch + 1));
-
-        juce::MidiBuffer emptyMidi;
-        locked.processBlock (buf, emptyMidi);
-
-        for (int ch = 0; ch < 2; ++ch)
-            for (int i = 0; i < 512; ++i)
-                if (buf.getSample (ch, i) != 0.0f)
-                {
-                    std::printf ("license: unlicensed instance produced audio\n");
-                    ++fails;
-                    break;
-                }
-
-        // prepareToPlay is not called in this test process; force-prepare via
-        // a fresh instance is unnecessary: processBlock must zero regardless.
-    }
-
-    // A licensed instance still renders audio (smoke check through the real path).
-    // Activating the sandbox store (rather than poking licensedFlag by hand) is
-    // load-bearing since processBlock re-checks the store per block: a manually
-    // forced flag would be silently corrected back to locked and the block
-    // would render silence.
-    {
-        juce::String smokeErr;
-        goa::License::activate (GOA_TEST_MASTER_KEY, smokeErr);
         GoaSynthAudioProcessor inst;
         inst.prepareToPlay (48000.0, 512);
         juce::AudioBuffer<float> buf (2, 512);
@@ -1551,13 +1487,36 @@ int main()
                 peak = juce::jmax (peak, (double) std::abs (buf.getSample (ch, i)));
 
         if (! (peak > 0.001))
-            std::printf ("license: licensed instance produced no audio\n"), ++fails;
+            std::printf ("audio: instance produced no audio\n"), ++fails;
     }
 
     file.deleteFile();
     dir.deleteRecursively();
 
     // ========================================================================
+    phase ("12a) cloud auth header and key storage");
+    {
+        // The Gemini key once went out as "*** <key>"; pin the exact header text.
+        if (AiCloudGen::authHeader (AiCloudGen::Engine::Gemini, "K1") != "x-goog-api-key: K1")
+            std::printf ("ai: Gemini auth header is wrong\n"), ++fails;
+        if (AiCloudGen::authHeader (AiCloudGen::Engine::OpenAI, "K1") != "Authorization: Bearer K1")
+            std::printf ("ai: OpenAI auth header is wrong\n"), ++fails;
+        if (AiCloudGen::authHeader (AiCloudGen::Engine::Custom, "http://x/v1").isNotEmpty())
+            std::printf ("ai: Custom engine must send no auth header\n"), ++fails;
+
+        // The API key must survive a save/load cycle and must not sit in the file as text.
+        const juce::String key = "AIzaSy-test-key-123";
+        const auto stored = goa::secret::protect (key);
+        if (goa::secret::unprotect (stored) != key)
+            std::printf ("ai: API key did not survive protect/unprotect\n"), ++fails;
+       #if JUCE_WINDOWS
+        if (stored.contains (key) || ! stored.startsWith ("dpapi:"))
+            std::printf ("ai: API key is stored as readable text\n"), ++fails;
+       #endif
+        if (goa::secret::unprotect ("legacy-plain-key") != "legacy-plain-key")
+            std::printf ("ai: an old plain-text key no longer loads\n"), ++fails;
+    }
+
     phase ("12) cloud AI parsing");
     // 12) Cloud AI reply parsing: fenced JSON accepted, junk rejected, unknown
     //     ids dropped, values clamped, choice synonyms understood.
@@ -1803,10 +1762,7 @@ int main()
     phase ("16) vowel filter");
     // 16) Vowel/formant filter renders audibly and morphs.
     {
-        juce::String probeErr;
-        goa::License::setTestMachineId ("2D6EFDDAA1AC30F510C8");
-        goa::License::activate (GOA_TEST_MASTER_KEY, probeErr);   // before construction:
-        GoaSynthAudioProcessor probe;                      // ctor snapshots license
+        GoaSynthAudioProcessor probe;                    
         probe.prepareToPlay (48000.0, 512);
 
         auto setF = [&probe] (const char* id, float v)
@@ -1908,37 +1864,48 @@ int main()
         if (diff < 1.0e-5)
             std::printf ("analog: character amount had no audible effect\n"), ++fails;
 
-        // HQ mode: 2x internal oversampling of the osc+filter path. Output
-        // must stay audible, differ from the plain path, and remain bounded.
+        // HQ mode: the osc+filter path is rendered 2x or 4x oversampled. The
+        // raw value of the choice IS the index (0 = OFF, 1 = 2X, 2 = 4X), so
+        // these are indices, not normalised values. Each mode must stay
+        // audible, differ from the plain path, and remain bounded - and 4X must
+        // differ from 2X, or a mode that silently fell back to the old path
+        // would look exactly like a working one.
         setF (param::analogAmt, 0.0f);
-        juce::AudioBuffer<float> plainBuf (2, 512), hqBuf (2, 512);
-        for (int pass = 0; pass < 2; ++pass)
+        juce::AudioBuffer<float> plainBuf (2, 512), hq2Buf (2, 512), hq4Buf (2, 512);
         {
-            setF (param::masterHQ, pass == 0 ? 0.0f : 1.0f);
-            juce::MidiBuffer m;
-            m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
-            r.processBlock (pass == 0 ? plainBuf : hqBuf, m);
+            juce::AudioBuffer<float>* outs[3] = { &plainBuf, &hq2Buf, &hq4Buf };
+            for (int pass = 0; pass < 3; ++pass)
+            {
+                setF (param::masterHQ, (float) pass);
+                juce::MidiBuffer m;
+                m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+                r.processBlock (*outs[pass], m);
+            }
         }
-        double hqDiff = 0.0, hqPeak = 0.0;
+        double hqDiff = 0.0, hq4Diff = 0.0, hqPeak = 0.0;
         for (int i = 0; i < 512; ++i)
         {
-            hqDiff += std::abs (plainBuf.getSample (0, i) - hqBuf.getSample (0, i));
-            hqPeak = juce::jmax (hqPeak, (double) std::fabs (hqBuf.getSample (0, i)));
+            hqDiff  += std::abs (plainBuf.getSample (0, i) - hq2Buf.getSample (0, i));
+            hq4Diff += std::abs (hq2Buf.getSample (0, i) - hq4Buf.getSample (0, i));
+            hqPeak = juce::jmax (hqPeak, (double) std::fabs (hq4Buf.getSample (0, i)));
         }
         if (hqDiff < 1.0e-5)
-            std::printf ("hq: oversampling had no effect on the render\n"), ++fails;
+            std::printf ("hq: 2x oversampling had no effect on the render\n"), ++fails;
+        if (hq4Diff < 1.0e-5)
+            std::printf ("hq: 4x rendered exactly like 2x\n"), ++fails;
         if (hqPeak < 1.0e-4 || hqPeak > 4.0)
             std::printf ("hq: level out of range\n"), ++fails;
 
-        // Flipping HQ mid-render must stay stable (parity state sets are
-        // independent, and the smoother already runs rate-normalised).
-        setF (param::masterHQ, 1.0f);
+        // Flipping the mode mid-render must stay stable (every sub-sample state
+        // set is independent, so OFF -> 2X -> 4X swaps only which sets are
+        // read, and the smoother already runs rate-normalised).
         {
             juce::MidiBuffer m;
             m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
             double pk = 0.0;
-            for (int blk = 0; blk < 10; ++blk)
+            for (int blk = 0; blk < 12; ++blk)
             {
+                setF (param::masterHQ, (float) (blk % 3));
                 buf.clear();
                 r.processBlock (buf, m);
                 for (int i = 0; i < 512; ++i)
@@ -2253,10 +2220,7 @@ int main()
     // per-step gate length must schedule note-offs at the programmed fraction,
     // accents must hold longer, and STRUM must fire every held note per step.
     {
-        goa::License::setTestMachineId ("2D6EFDDAA1AC30F510C8");
-        juce::String arpErr;
-        goa::License::activate (GOA_TEST_MASTER_KEY, arpErr);
-        GoaSynthAudioProcessor arp;                        // ctor snapshots license
+        GoaSynthAudioProcessor arp;                      
         FakePlayHead fake;
         arp.testPlayHead = &fake;   // test-only transport injection
         arp.prepareToPlay (48000.0, 512);
@@ -2388,8 +2352,6 @@ int main()
                 }
 
         arp.testPlayHead = nullptr;
-        goa::License::deactivate();
-        goa::License::setTestMachineId ("");
     }
 
     // ========================================================================
@@ -2398,9 +2360,6 @@ int main()
     // output finite; SMOOTH and TRIANGLE must not click (their max per-sample
     // jump stays far below SQUARE's hard 1 ms-slewed edge).
     {
-        goa::License::setTestMachineId ("2D6EFDDAA1AC30F510C8");
-        juce::String gErr;
-        goa::License::activate (GOA_TEST_MASTER_KEY, gErr);
         GoaSynthAudioProcessor gProc;
         FakePlayHead fake;
         gProc.testPlayHead = &fake;
@@ -2486,21 +2445,21 @@ int main()
                      maxJump[0], maxJump[1], maxJump[2], maxJump[3]);
 
         gProc.testPlayHead = nullptr;
-        goa::License::deactivate();
-        goa::License::setTestMachineId ("");
     }
 
     // Factory presets block follows (outside phase 18's scope)
 
-    // Factory presets: every LEAD and RISER must enable master quality (2x
-    // oversampling), and no other category should force it on.
+    // Factory presets: every LEAD and RISER must enable master quality, and no
+    // other category should force it on. masterHQ is a choice, so a preset
+    // stores its INDEX: 1 = 2X (what these patches have always used and what
+    // the shipped default is), 2 = 4X, 0/absent = OFF.
     {
         int leadBad = 0, riserBad = 0, otherOn = 0, leads = 0, risers = 0;
         int presetIdx = 0;
         for (const auto& pr : getPresets())
         {
             const auto hq = pr.values.find ("masterHQ");
-            const bool on = hq != pr.values.end() && hq->second > 0.5f;
+            const bool on = hq != pr.values.end() && hq->second >= 1.0f;
             const juce::String cat (pr.cat);
             if (cat == "lead")      { ++leads; if (! on) ++leadBad; }
             else if (cat == "riser") { ++risers; if (! on) ++riserBad; }
@@ -2595,6 +2554,13 @@ int main()
             { param::pulseWidth, 0.5f }, { param::ringMod, 0.0f },
             { param::eqLow, 0.0f }, { param::eqMid, 0.0f },
             { param::eqMidFreq, 1200.0f }, { param::eqHigh, 0.0f },
+            // Master quality ships on: the raw value is the choice index, so 1
+            // is 2X and 2 would be 4X. 0 (OFF) here would quietly undo the
+            // point of the feature for every new instance and every Init patch.
+            { param::masterHQ, 1.0f },
+            // The sub's start-phase pair. P.RAND ships on, which is what the sub
+            // always did, and PHASE is what takes over when it is switched off.
+            { param::subPRand, 1.0f }, { param::subPhase, 0.0f },
         };
         for (const auto& d : defs)
         {
@@ -2723,6 +2689,166 @@ int main()
                          "+ MIDI out (no echo) all OK\n", nDests - 1, nProg);
         else
             ++fails;
+    }
+
+    phase ("21) sub oscillator pitch");
+    {
+        // The sub oscillator's SINE branch used to read its phase without ever
+        // advancing it, so SUB WAVE = Sine rendered the same value on every
+        // sample: a constant that the DC blocker then removed, i.e. a silent
+        // patch behind a working-looking knob. Measure the pitch of what comes
+        // out, and that there is anything at all: a shape that falls silent, or
+        // that sounds at the wrong rate, fails here either way.
+        auto renderSub = [] (int note, float osc1Level, float subLevel, float subWave,
+                             float subOct, float subPhase, float subPRand)
+        {
+            GoaSynthAudioProcessor r;
+            auto set = [&] (const char* id, float v)
+            {
+                if (auto* p = r.apvts.getParameter (id))
+                    p->setValueNotifyingHost (p->convertTo0to1 (v));
+            };
+            set (param::osc1Level, osc1Level);   // exactly one source at a time, so
+            set (param::subLevel, subLevel);     // whatever sounds is the one asked for
+            set (param::osc2Level, 0.0f);
+            set (param::noiseLevel, 0.0f);
+            set (param::noiseType, 0.0f);
+            set (param::fmAmount, 0.0f);
+            set (param::ringMod, 0.0f);
+            set (param::osc1PRand, 0.0f);
+            set (param::subWave, subWave);
+            set (param::subOct, subOct);
+            set (param::subPhase, subPhase);
+            set (param::subPRand, subPRand);
+            set (param::uniVoices, 1.0f);
+            set (param::drift, 0.0f);
+            set (param::analogAmt, 0.0f);
+            set (param::drive, 0.0f);
+            set (param::fDrive, 0.0f);
+            set (param::fFeedback, 0.0f);
+            set (param::reso, 0.0f);
+            set (param::envAmt, 0.0f);
+            set (param::vowelOn, 0.0f);
+            set (param::filterType, 0.0f);    // LP 12 dB
+            set (param::cutoff, 20000.0f);    // wide open: the filter is not the
+            set (param::ampA, 0.001f);        // thing under test
+            set (param::ampD, 0.001f);
+            set (param::ampS, 1.0f);
+            set (param::ampR, 0.05f);
+            set (param::masterGain, -12.0f);
+            set (param::masterHQ, 0.0f);
+            for (const auto* id : param::modulePowerIds)
+                set (id, 0.0f);
+            r.synth.scala.clear();
+            r.prepareToPlay (48000.0, 512);
+
+            juce::AudioBuffer<float> block (2, 512), captured (1, 16384);
+            int written = 0, rendered = 0;
+            while (written < captured.getNumSamples())
+            {
+                juce::MidiBuffer midi;
+                if (rendered == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, note, 1.0f), 0);
+                block.clear();
+                r.processBlock (block, midi);
+                rendered += 512;
+                if (rendered >= 24000)        // let the attack settle first
+                {
+                    const int n = juce::jmin (512, captured.getNumSamples() - written);
+                    captured.copyFrom (0, written, block, 0, 0, n);
+                    written += n;
+                }
+            }
+            return captured;
+        };
+
+        // Loudest bin of a Hann-windowed 16384-point FFT: 2.93 Hz resolution, so
+        // a wrong octave cannot hide in the width of a bin.
+        auto loudestHz = [] (const juce::AudioBuffer<float>& audio)
+        {
+            constexpr int order = 14, size = 1 << order;
+            juce::dsp::FFT fft (order);
+            std::vector<float> data ((size_t) size * 2, 0.0f);
+            for (int i = 0; i < size; ++i)
+                data[(size_t) i] = audio.getSample (0, i)
+                    * (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi
+                                                     * i / (size - 1)));
+            fft.performFrequencyOnlyForwardTransform (data.data());
+            float best = 0.0f;
+            int bestBin = 0;
+            for (int b = 1; b < size / 2; ++b)
+                if (data[(size_t) b] > best) { best = data[(size_t) b]; bestBin = b; }
+            return std::make_pair (bestBin * 48000.0 / size, (double) best);
+        };
+
+        // SUB OCTAVE 0 is one octave below the note (subFactor = 2^(oct - 1)), so
+        // A4 = 440 Hz lands at 220 Hz and one step further down at 110 Hz. The
+        // first row is the control: the same harness with OSC A instead of the
+        // sub, which must sing at the played note - if that goes quiet the probe
+        // is broken, not the oscillator under test.
+        struct SubCase { float osc1, sub, wave, oct, phase, prand;
+                         const char* name; double expected; };
+        const SubCase subCases[] = {
+            { 1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 0.0f, "control  OSC A saw",         440.0 },
+            { 0.0f, 1.0f, 1.0f,  0.0f, 0.0f, 1.0f, "sine     A4 one octave down",  220.0 },
+            { 0.0f, 1.0f, 1.0f, -1.0f, 0.0f, 1.0f, "sine     A4 two octaves down", 110.0 },
+            { 0.0f, 1.0f, 0.0f,  0.0f, 0.0f, 1.0f, "square   A4 one octave down",  220.0 },
+            { 0.0f, 1.0f, 2.0f,  0.0f, 0.0f, 1.0f, "triangle A4 one octave down",  220.0 },
+        };
+        for (const auto& c : subCases)
+        {
+            const auto audio = renderSub (69, c.osc1, c.sub, c.wave, c.oct, c.phase, c.prand);
+            const auto peak = loudestHz (audio);
+            double bufPeak = 0.0;
+            for (int i = 0; i < audio.getNumSamples(); ++i)
+                bufPeak = juce::jmax (bufPeak, (double) std::fabs (audio.getSample (0, i)));
+            std::printf ("sub %s: loudest %.1f Hz (expected %.0f), peak %.4f\n",
+                         c.name, peak.first, c.expected, bufPeak);
+            // A stuck phase emits a constant, and the DC blocker removes a
+            // constant: the old bug showed up as silence, not as a wrong note.
+            if (bufPeak < 0.01)
+                std::printf ("sub: %s is inaudible (peak %.6f)\n", c.name, bufPeak), ++fails;
+            if (std::abs (peak.first - c.expected) > 5.0)
+                std::printf ("sub: %s sounds at %.1f Hz, expected %.0f Hz\n",
+                             c.name, peak.first, c.expected), ++fails;
+        }
+
+        // The start phase obeys the same pair of controls as OSC A/B. P.RAND off
+        // means the PHASE knob decides, note after note: two takes have to be
+        // sample-identical. The sub used to roll a fresh phase unconditionally,
+        // so that difference was never zero and the knob could not be honoured.
+        {
+            auto maxDiff = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+            {
+                double d = 0.0;
+                for (int i = 0; i < a.getNumSamples(); ++i)
+                    d = juce::jmax (d, (double) std::fabs (a.getSample (0, i)
+                                                           - b.getSample (0, i)));
+                return d;
+            };
+
+            const auto lockedA = renderSub (69, 0.0f, 1.0f, 1.0f, 0.0f, 90.0f, 0.0f);
+            const auto lockedB = renderSub (69, 0.0f, 1.0f, 1.0f, 0.0f, 90.0f, 0.0f);
+            const double locked = maxDiff (lockedA, lockedB);
+
+            const auto rollA = renderSub (69, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+            const auto rollB = renderSub (69, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+            const double rolled = maxDiff (rollA, rollB);
+
+            const auto at0   = renderSub (69, 0.0f, 1.0f, 1.0f, 0.0f,   0.0f, 0.0f);
+            const auto at180 = renderSub (69, 0.0f, 1.0f, 1.0f, 0.0f, 180.0f, 0.0f);
+            const double knob = maxDiff (at0, at180);
+
+            std::printf ("sub phase: P.RAND off takes differ %.9f, P.RAND on takes differ "
+                         "%.9f, PHASE 0 vs 180 differ %.9f\n", locked, rolled, knob);
+
+            if (locked > 1.0e-9)
+                std::printf ("sub: P.RAND off is not deterministic (PHASE ignored)\n"), ++fails;
+            if (rolled < 1.0e-6)
+                std::printf ("sub: P.RAND on rolled the same phase twice\n"), ++fails;
+            if (knob < 1.0e-4)
+                std::printf ("sub: PHASE knob had no effect\n"), ++fails;
+        }
     }
 
     std::printf (fails == 0 ? "ROUND TRIP OK\n" : "FAILURES: %d\n", fails);

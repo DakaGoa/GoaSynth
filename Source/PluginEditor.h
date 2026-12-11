@@ -14,7 +14,7 @@
 // it fall back to the same string CMake currently bakes in — keep the two in
 // sync when bumping.
 #ifndef GOASYNTH_VERSION
- #define GOASYNTH_VERSION "1.6.0"
+ #define GOASYNTH_VERSION "1.7.0"
 #endif
 
 // Version policy: the product line is 1.x until the owner says otherwise, so
@@ -295,11 +295,32 @@ struct Panel : juce::Component
     Panel (const juce::String& title, ColRole r);
 
     void paint (juce::Graphics&) override;
+    void resized() override;
     void retint();
+    void bindPower (juce::AudioProcessorValueTreeState&, const char* parameterId,
+                    std::initializer_list<juce::Component*> controls,
+                    std::function<void()> beforeToggle);
+    bool isModuleEnabled() const noexcept { return moduleEnabled; }
+
+    // A larger invisible hit area surrounds the tiny visible light. A real
+    // Button supplies keyboard activation, focus, tooltip and accessibility.
+    struct PowerButton : juce::Button
+    {
+        explicit PowerButton (Panel& owner) : juce::Button ("Module power"), panel (owner) {}
+        void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+        Panel& panel;
+    };
+    PowerButton powerButton { *this };
 
     juce::String title;
     ColRole role = roleAccent;
     juce::Colour headCol;
+
+private:
+    void setModuleEnabled (bool);
+    bool moduleEnabled = true;
+    std::vector<juce::Component::SafePointer<juce::Component>> powerControls;
+    std::unique_ptr<juce::ParameterAttachment> powerAttachment;
 };
 
 // Full-surface mod-matrix editor: 8 rows of SRC -> DST -> AMT, click the SRC
@@ -442,54 +463,12 @@ struct AiOverlay : juce::Component
     juce::Label result;
 };
 
-// Full-surface activation screen: shown instead of the synth when the plugin
-// is not licensed. Displays this machine's id (for the seller's keygen), a
-// serial entry and an IMPORT button for buyer-ready .goalicense files; a
-// valid serial (or license file) reveals the whole UI.
-struct LicenseOverlay : juce::Component
-{
-    std::function<void()> onActivated;   // called after a successful activation
-
-    LicenseOverlay();
-    void paint (juce::Graphics&) override;
-    void resized() override;
-    void retint();
-    void mouseDown (const juce::MouseEvent&) override {}
-
-    juce::Rectangle<int> cardBounds() const;
-
-    // Parses a .goalicense file and runs the normal activation path. The
-    // outcome (or the file's note/issued lines on failure) is shown in the
-    // overlay; a successful activation fires onActivated.
-    void importLicenseFile (const juce::File& f);
-
-    // "TRIAL EXPIRED \u2014 ACTIVATION REQUIRED" after the 24 h trial ran out,
-    // plain "ACTIVATION REQUIRED" for never-activated instances.
-    void setHeadline (bool trialExpired);
-
-    juce::Label head;
-    juce::Label machineLabel;
-    juce::Label machineId;
-    juce::TextButton copyBtn { "COPY", "Copy the machine id to the clipboard" };
-    juce::TextEditor serial;
-    juce::TextButton activateBtn { "ACTIVATE", "Activate with this serial" };
-    juce::TextButton chooseFileBtn { "IMPORT", "Import a .goalicense license file" };
-    // Peek mode (trial running, user wants to activate early): a small × in
-    // the card corner closes the overlay; in forced mode (expired) there is
-    // no way past the activation screen.
-    bool dismissible = false;
-    juce::TextButton closeBtn { "\u00d7", "Back to the synth" };    std::shared_ptr<juce::FileChooser> fileChooser;   // must outlive its async callback
-    juce::Label fileNote;                             // note/issued lines from an imported file
-    juce::Label error;
-    juce::Label hint;
-};
-
 // Modal save dialog for user presets: name + tags + SAVE/CANCEL. Doubles as the
 // rename and duplicate prompt (see beginRename / beginSaveAs) so those actions
 // need no second dialog: it already has the name and tag fields they need, and
 // JUCE modal loops are disabled in this plugin, so a new modal is not an option.
 // Full-screen tinted card shown from the header's MENU → ABOUT: version,
-// license state, machine ID and the product page.
+// licence line and the product page.
 struct AboutOverlay : juce::Component
 {
     AboutOverlay();
@@ -507,8 +486,7 @@ struct AboutOverlay : juce::Component
 
     juce::TextButton closeBtn { "×", "Back to the synth" };
 
-    juce::Label head, verLine, stateLine, idLabel, idValue, siteLine;
-    juce::TextButton copyBtn { "COPY", "Copy the machine id to the clipboard" };
+    juce::Label head, verLine, stateLine, siteLine;
 
 private:
     // Assigned (not constructed) in the ctor body so it can capture `this`.
@@ -980,6 +958,14 @@ struct GoaLAF : juce::LookAndFeel_V4
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button& button, const juce::Colour&,
                                bool highlighted, bool down) override;
+    void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+    void drawPopupMenuItem (juce::Graphics&, const juce::Rectangle<int>& area,
+                            bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
+                            bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
+                            const juce::Drawable* icon, const juce::Colour* textColour) override;
+    void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int width, int height,
+                        bool isScrollbarVertical, int thumbStartPosition, int thumbSize,
+                        bool isMouseOver, bool isMouseDown) override;
 };
 
 } // namespace goaui
@@ -1024,15 +1010,6 @@ private:
     void applyTheme();
     void timerCallback() override;
 
-    // 24 h trial readout in the header; cheap, safe to call every timer tick.
-    // A click peeks at the activation screen (activate before expiry).
-    void updateTrialBadge();
-    void showLicenseOverlay (bool allowClose);
-    juce::TextButton trialBadge;
-
-    // Double-click license import: Windows opens .goalicense files with
-    // GoaSynth and hands the path over as a file drop. Suppressed while any
-    // overlay is up (except the activation screen itself).
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
     bool anyOverlayUp() const;           // a modal overlay covers the synth
@@ -1063,7 +1040,6 @@ private:
     void applyAiPatchResult (const AiCloudGen::Response& res);
     void refreshUserPresets();
     void rebuildPresetList();
-    void refreshLicenseUi();   // toggle the activation screen vs the synth UI
     bool asyncFileChooser (const juce::String& title, const juce::String& wildcards,
                            int browserFlags,
                            std::function<void (const juce::File&)> onChosen);
@@ -1154,7 +1130,6 @@ private:
     std::unique_ptr<goaui::AboutOverlay> aboutOverlay;
     std::unique_ptr<goaui::UpdateResultOverlay> updateResultOverlay;
     juce::TextButton modBtn { "MOD", "Open the modulation matrix (8 routable slots)" };
-    std::unique_ptr<goaui::LicenseOverlay> licenseOverlay;
     std::shared_ptr<juce::FileChooser> packChooser;   // one dialog at a time
 
     // OSC row
@@ -1168,14 +1143,14 @@ private:
     goaui::FilterGraph filtCurve;
     std::unique_ptr<goaui::Ctl> wave1Ctl, oct1Ctl, fin1Ctl, uni1Ctl, det1Ctl, wid1Ctl,
         pan1Ctl, wt1Ctl, lvl1Ctl, ph1Ctl, wave2Ctl, oct2Ctl, fin2Ctl, uni2Ctl, det2Ctl, wid2Ctl,
-        pan2Ctl, wt2Ctl, lvl2Ctl, ph2Ctl, fmCtl, subWaveCtl, subOctCtl, subCtl, noiseCtl,
-        noiseTypeCtl,                           // WHITE / PINK
+        pan2Ctl, wt2Ctl, lvl2Ctl, ph2Ctl, fmCtl, subWaveCtl, subOctCtl, subCtl, subPhaseCtl,
+        noiseCtl, noiseTypeCtl,                 // WHITE / PINK
         pwCtl, ringCtl,                          // PWM duty + ring mod
         ftypeCtl, cutoffCtl, resoCtl, driveCtl, keyCtl,
         ftype2Ctl, cutoff2Ctl, reso2Ctl, routeCtl,
         vMorphCtl, vResCtl, vMixCtl,             // vowel/formant filter
         fdCtl, fbCtl;                            // filter drive + feedback
-    std::unique_ptr<goaui::ToggleCtl> prand1Ctl, prand2Ctl, vOnCtl, hqCtl, syncCtl;
+    std::unique_ptr<goaui::ToggleCtl> prand1Ctl, prand2Ctl, subPRandCtl, vOnCtl, syncCtl;
 
     // ENV / LFO row
     goaui::Panel ampEnvFrame { "ENV A (AMP)", goaui::roleA };
@@ -1230,8 +1205,9 @@ private:
     juce::TextButton sclBtn { "SCL", "12-TET \u2014 load a Scala .scl microtuning file" };
     std::shared_ptr<juce::FileChooser> sclChooser;   // one dialog at a time
 
-    // Sidechain pump + analog character (bottom-right, third row)
-    std::unique_ptr<goaui::Ctl> pumpSyncCtl, pumpDepthCtl, analogCtl;
+    // Sidechain pump + analog character + master quality (bottom-right, third
+    // row). QUALITY is a combo, not a switch: OFF / 2X / 4X, 2X by default.
+    std::unique_ptr<goaui::Ctl> pumpSyncCtl, pumpDepthCtl, analogCtl, hqCtl;
 
     // Interface zoom (100..200%), persisted per machine in %APPDATA%\GoaSynth
     // along with the last window size (standalone hosts forget their bounds).

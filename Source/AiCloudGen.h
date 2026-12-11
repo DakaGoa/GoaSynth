@@ -71,6 +71,10 @@ public:
     // `customModel` handles the Custom engine, whose model lives on the server.
     static juce::StringArray modelNames (Engine engine);
 
+    // The HTTP auth header line for the engine ("" when it needs none, as
+    // with a local Custom server). Public for tests.
+    static juce::String authHeader (Engine engine, const juce::String& key);
+
     // True when the credential looks usable for the engine (cheap sanity
     // check before spending a network round-trip).
     static bool credentialLooksValid (Engine engine, const juce::String& credential);

@@ -27,7 +27,7 @@ It refuses to package
   * a Setup installer older than the newest source file under Source/,
       Installer/ or CMakeLists.txt - the trap where a build "succeeds"
       without relinking and the ZIP quietly ships last week's code;
-  * a missing Setup installer, bundle or licence helper.
+  * a missing Setup installer or bundle.
 
 Plain Python 3, no third-party modules, nothing to install.
 """
@@ -48,7 +48,6 @@ VST3_BUNDLE = BUILD / "GoaSynth_artefacts" / "Release" / "VST3" / "GoaSynth.vst3
 VST3_BINARY = VST3_BUNDLE / "Contents" / "x86_64-win" / "GoaSynth.vst3"
 SETUP_EXE = BUILD / "GoaSynthSetup_artefacts" / "Release" / "GoaSynth-Setup.exe"
 STANDALONE_EXE = BUILD / "GoaSynth_artefacts" / "Release" / "Standalone" / "GoaSynth.exe"
-LICENSE_HELPER = BUILD / "GoaSynthLicense_artefacts" / "Release" / "GoaSynthLicense.exe"
 DIST = ROOT / "dist"
 INDEX_HTML = ROOT / "docs" / "goasynth" / "index.html"
 PUBLISHED_SUMS = ROOT / "docs" / "downloads" / "SHA256SUMS.txt"
@@ -127,7 +126,7 @@ def source_commit() -> str:
 
 def guard_build_is_current(version: str) -> None:
     """A stale binary is the failure this script exists to prevent."""
-    for needed in (VST3_BINARY, STANDALONE_EXE, SETUP_EXE, LICENSE_HELPER):
+    for needed in (VST3_BINARY, STANDALONE_EXE, SETUP_EXE):
         if not needed.exists():
             die(f"missing {needed.relative_to(ROOT)} - build it first:\n"
                 "    cmake --build build --config Release --target "
@@ -174,9 +173,8 @@ Website and manual: {PRODUCT_URL}
 What is in this package
 -----------------------
   GoaSynth-Setup-{version}.exe  the installer - run this
-  GoaSynthLicense.exe     optional: opens .goalicense files on double-click
   README.txt              this file
-  EULA.txt                the licence agreement for the software
+  EULA.txt                the licence terms (AGPLv3) for the software
 
 Install (Windows)
 -----------------
@@ -193,23 +191,7 @@ Install (Windows)
 2. In your DAW, rescan plugins (usually Settings -> Plug-ins -> Rescan), then
    add GoaSynth to an instrument track. To just play, run GoaSynth.exe.
 
-Unlicensed, GoaSynth runs fully for 24 hours from first launch - every feature,
-no account, nothing to cancel. After that it asks for a licence.
-
-Activating
-----------
-1. Open GoaSynth. The activation screen shows your MACHINE ID (20 characters,
-   with a copy button). It is a fingerprint of this computer, not of you.
-2. Send that machine ID with your order - the checkout asks for it, or reply to
-   your receipt with it.
-3. You get back a .goalicense file (a serial, wrapped). Double-click it, drag it
-   onto the plugin window, or press IMPORT on the activation screen and pick it.
-   Pasting the plain serial works too: a file and its serial are interchangeable.
-4. Activation is offline. There is no server to reach and no dongle, and it
-   keeps working without a network.
-
-Your personal licence covers three machines you use yourself, and commercial
-releases are included. 14-day refund. Free updates for the whole 1.x line.
+GoaSynth is free: no serial, no trial and no activation. Install it and play.
 
 Verify your download
 --------------------
@@ -239,16 +221,13 @@ folder you installed to (by default C:\\Program Files\\Common Files\\VST3):
 
 Source code
 -----------
-GoaSynth's source is published under the AGPLv3 at {REPO_URL}. You are buying
-the compiled build, the tested one, with support - not a locked-down binary.
+GoaSynth is free and open source. The source is published under the AGPLv3 at {REPO_URL},
+and this build carries the same terms: use it, study it, change it, share it.
 The agreement that covers this build is in EULA.txt.
 
-Support and refunds
--------------------
-Use the support address in your purchase email (or the contact link on the
-site) with your order number. A machine move or a reinstall changes the machine
-ID and needs a replacement serial - we issue those free, so ask rather than
-give up on it.
+Support
+-------
+Open an issue at {REPO_URL}/issues or use the contact link on the site.
 
 VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe
 and other countries. GoaSynth is an independent project, not affiliated with or
@@ -325,7 +304,7 @@ def build_zip(zip_path: Path, version: str, commit: str,
     # The installer is the package. The bundle itself stays out of the
     # download - Setup embeds it and puts it on disk, so buyers no longer
     # unpack a folder by hand (the classic one-level-up mistake).
-    members = [SETUP_EXE, LICENSE_HELPER]
+    members = [SETUP_EXE]
 
     readme = readme_text(version, commit, built, zip_path.name,
                          setup_sha, setup_size, standalone_sha, standalone_size)
@@ -378,8 +357,7 @@ def write_manifests(zip_name: str, zip_size: int, zip_sha: str,
 #     {standalone_sha}  GoaSynth.exe  ({thousands(standalone_size)} bytes)
 #
 # The ZIP is {pretty_size(zip_size)} and holds the Setup installer (which puts
-# the plugin and the standalone app in place), the licence helper that opens
-# .goalicense files, a README.txt and the EULA.
+# the plugin and the standalone app in place), a README.txt and the EULA.
 """
     PUBLISHED_SUMS.parent.mkdir(parents=True, exist_ok=True)
     PUBLISHED_SUMS.write_text(published, encoding="utf-8", newline="\n")

@@ -46,6 +46,8 @@ constexpr Desc descs[] =
     { "subWave", true, false, 3, "Square|Sine|Triangle", 0, 2, "Sub wave" },
     { "subOct",  false, true, 0, "", -2, 0, "Sub octave" },
     { "subLevel", false, false, 0, "", 0, 1, "Sub level" },
+    { "subPhase", false, false, 0, "", 0, 360, "Sub start phase (degrees)" },
+    { "subPRand", true, true, 2, "Off|On", 0, 1, "Sub random phase" },
     { "noiseLevel", false, false, 0, "", 0, 1, "Noise level" },
     // ---- UNISON -----------------------------------------------------------
     { "uniVoices", false, true, 0, "", 1, 7, "Unison voice count" },
@@ -118,7 +120,7 @@ constexpr Desc descs[] =
     { "arpRoot", true, false, 12, "C|C#|D|D#|E|F|F#|G|G#|A|A#|B", 0, 11, "Arp scale root" },
     { "scaleLock", true, true, 2, "Off|On", 0, 1, "Scale lock for live playing" },
     { "vowelOn", true, true, 2, "Off|On", 0, 1, "Vowel/formant filter" },
-    { "masterHQ", true, true, 2, "Off|On", 0, 1, "2x oversampled master quality" },
+    { "masterHQ", true, false, 3, "Off|2x|4x", 0, 2, "Oversampled master quality (off, 2x or 4x)" },
     { "vowelMorph", false, false, 0, "", 0, 1, "Vowel morph (0=AH .. 1=OO)" },
     { "vowelRes", false, false, 0, "", 0, 1, "Vowel resonance" },
     { "vowelMix", false, false, 0, "", 0, 1, "Vowel dry/wet mix" },
@@ -328,13 +330,13 @@ juce::String endpointFor (AiCloudGen::Engine engine, const juce::String& key,
                           juce::String& body, juce::String& errorOut)
 {
     const auto cleanKey = key.trim();
+    auth = AiCloudGen::authHeader (engine, cleanKey);
     juce::String url;
 
     if (engine == AiCloudGen::Engine::Gemini)
     {
         url = "https://generativelanguage.googleapis.com/v1beta/models/"
               + modelIdForLabel (engine, modelOverride) + ":generateContent";
-        auth = "x-goog-api-key: *** " + cleanKey;
         body = juce::JSON::toString (buildGeminiBody ("ping", 0.0));
     }
     else
@@ -348,8 +350,6 @@ juce::String endpointFor (AiCloudGen::Engine engine, const juce::String& key,
             return {};
         }
         url = base + "/chat/completions";
-        if (engine == AiCloudGen::Engine::OpenAI)
-            auth = "Authorization: Bearer " + cleanKey;
         body = juce::JSON::toString (buildOpenAiBody ("ping", 0.0));
         appendModel (body, modelIdForLabel (engine, modelOverride));
     }
@@ -725,7 +725,7 @@ AiCloudGen::Response AiCloudGen::generate (const juce::String& brief, Engine eng
 
     juce::String body;
     juce::String url;
-    juce::String auth;
+    const juce::String auth = authHeader (engine, key);
 
     const juce::String model = modelIdForLabel (engine, modelOverride);
 
@@ -733,7 +733,6 @@ AiCloudGen::Response AiCloudGen::generate (const juce::String& brief, Engine eng
     {
         url = "https://generativelanguage.googleapis.com/v1beta/models/"
               + model + ":generateContent";
-        auth = "x-goog-api-key: *** " + key;
         body = juce::JSON::toString (buildGeminiBody (clean, temperature));
     }
     else
@@ -747,8 +746,6 @@ AiCloudGen::Response AiCloudGen::generate (const juce::String& brief, Engine eng
             return r;
         }
         url = base + "/chat/completions";
-        if (engine == Engine::OpenAI)
-            auth = "Authorization: Bearer " + key;
         body = juce::JSON::toString (buildOpenAiBody (clean, temperature));
         appendModel (body, model);
     }
@@ -830,4 +827,11 @@ AiCloudGen::Response AiCloudGen::testConnection (Engine engine, const juce::Stri
         ? model + " accepted the key and answered"
         : "server default model accepted the key and answered";
     return r;
+}
+
+juce::String AiCloudGen::authHeader (Engine engine, const juce::String& key)
+{
+    if (engine == Engine::Gemini) return "x-goog-api-key: " + key;
+    if (engine == Engine::OpenAI) return "Authorization: Bearer " + key;
+    return {};
 }

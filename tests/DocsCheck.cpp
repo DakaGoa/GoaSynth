@@ -9,12 +9,12 @@
 // PublishCheck guards *leaks*; this guards *accuracy*. It reads the plugin's
 // own source for facts the pages restate and fails when they disagree:
 //
-//   1. the price          - CONFIG.price vs every euro amount in every page
+//   1. no price           - GoaSynth is free, so no page may quote a euro amount
 //   2. the preset bank    - the family counts in Presets.h vs the preset grid,
 //                           plus every preset the page cites by name
 //   3. the AI engines     - the default model of each cloud table vs the page
 //   4. local storage      - every path the plugin writes vs the privacy policy
-//   5. the trial length   - License.h's trialHours vs the copy
+//   5. no trial           - the plugin has none, so no page may promise one
 //   6. the address        - the canonical link in every page, sitemap.xml and
 //                           robots.txt all naming one origin, with the sitemap
 //                           listing every published page (and nothing else),
@@ -152,9 +152,8 @@ Result scan (const fs::path& docsRoot, const fs::path& repoRoot)
     const fs::path privacy   = docsRoot / "legal" / "privacy.html";
     const fs::path presetsH  = repoRoot / "Source" / "Presets.h";
     const fs::path aiCpp     = repoRoot / "Source" / "AiCloudGen.cpp";
-    const fs::path licH      = repoRoot / "Source" / "License.h";
 
-    for (const auto& needed : { indexHtml, appJs, privacy, presetsH, aiCpp, licH })
+    for (const auto& needed : { indexHtml, appJs, privacy, presetsH, aiCpp })
     {
         if (! fs::exists (needed))
         {
@@ -166,47 +165,18 @@ Result scan (const fs::path& docsRoot, const fs::path& repoRoot)
 
     const std::string index = readFile (indexHtml);
 
-    // ---- 1. one price, everywhere -----------------------------------------
+    // ---- 1. GoaSynth is free: no page may quote a price --------------------
     ++r.checks;
+    for (const auto& rel : htmlFilesUnder (docsRoot))
     {
-        std::string priceDigits;
-        std::smatch m;
+        const auto lines = readLines (docsRoot / rel);
 
-        static const std::regex cfg (R"(price\s*:\s*'([^']*)')");
-        const std::string js = readFile (appJs);
-        if (std::regex_search (js, m, cfg))
+        for (std::size_t i = 0; i < lines.size(); ++i)
         {
             std::smatch d;
-            const std::string configured = m[1].str();
-            if (std::regex_search (configured, d, euroAmount()))
-                priceDigits = d[1].str();
-        }
-
-        if (priceDigits.empty())
-        {
-            r.problems.push_back ("docs/app.js: no CONFIG.price with a euro amount in it - the price "
-                                  "check has nothing to compare against, so it cannot guard the pages");
-        }
-        else
-        {
-            for (const auto& rel : htmlFilesUnder (docsRoot))
-            {
-                const auto lines = readLines (docsRoot / rel);
-
-                for (std::size_t i = 0; i < lines.size(); ++i)
-                {
-                    for (auto it = std::sregex_iterator (lines[i].begin(), lines[i].end(), euroAmount());
-                         it != std::sregex_iterator(); ++it)
-                    {
-                        const std::string found = (*it)[1].str();
-
-                        if (found != priceDigits)
-                            r.problems.push_back (at ("docs/" + rel, i + 1) + ": says " + euro + found
-                                + " but CONFIG.price in docs/app.js is " + euro + priceDigits
-                                + " - the site would quote two different prices");
-                    }
-                }
-            }
+            if (std::regex_search (lines[i], d, euroAmount()))
+                r.problems.push_back (at ("docs/" + rel, i + 1) + ": says " + euro + d[1].str()
+                    + " but GoaSynth is free - the site would quote a price for a free plugin");
         }
     }
 
@@ -406,26 +376,14 @@ Result scan (const fs::path& docsRoot, const fs::path& repoRoot)
                                   "inventory check would silently pass, so fix this checker");
     }
 
-    // ---- 5. the trial the page promises -----------------------------------
+    // ---- 5. no trial is promised: the plugin has none -----------------------
     ++r.checks;
     {
-        static const std::regex hours (R"(trialHours\s*=\s*([0-9]+))");
+        static const std::regex trial (R"(\b[0-9]+[- ]hour (?:full )?trial\b)", std::regex::icase);
         std::smatch m;
-        const std::string lic = readFile (licH);
-
-        if (! std::regex_search (lic, m, hours))
-        {
-            r.problems.push_back ("Source/License.h: no trialHours constant found - the trial check "
-                                  "would silently pass");
-        }
-        else
-        {
-            const std::string n = m[1].str();
-
-            if (! containsIgnoreCase (index, n + " hour") && ! containsIgnoreCase (index, n + "-hour"))
-                r.problems.push_back ("docs/goasynth/index.html: the plugin's trial is " + n + " hours "
-                    "(Source/License.h) but the page never says so");
-        }
+        if (std::regex_search (index, m, trial))
+            r.problems.push_back ("docs/goasynth/index.html: promises \"" + m[0].str()
+                + "\" but the plugin has no trial - it is free and runs fully from the first launch");
     }
 
     // ---- 6. one address, and a page list that is actually complete ---------
@@ -928,7 +886,7 @@ int main (int argc, char* argv[])
     if (r.problems.empty())
     {
         std::cout << "docs check: " << r.checks << " claim(s) across the site still match the plugin "
-                     "(price, preset bank, AI defaults, local storage, trial, address +"
+                     "(price, preset bank, AI defaults, local storage, activation, address +"
                      " verification token, reviews)\n";
         return 0;
     }

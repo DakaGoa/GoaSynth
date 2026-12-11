@@ -147,25 +147,6 @@ public:
 
 
 
-    // ---- licensing -----------------------------------------------------------
-    // Unlicensed (and trial-expired) instances output pure silence; during the
-    // 24 h trial everything works (see processBlock).
-    bool licensed = false;                      // real license, checked at construction
-    bool trial = false;                         // inside the 24 h trial window
-    std::atomic<bool> licensedFlag { false };   // lock-free read on the audio thread
-
-    // Recompute licensed/trial/licensedFlag from the License store. Called at
-    // construction and from processBlock, so a trial expiring mid-session
-    // locks the instance immediately (pure silence) even without an editor
-    // timer around to notice.
-    void refreshLicensingState();
-
-    // Set by refreshLicensingState() when the instance transitions into the
-    // locked state; the editor timer consumes it (exchange) to bring the
-    // activation screen up. Atomic because processBlock is the producer.
-    std::atomic<bool> pendingPoke { false };
-    juce::String sessionSerial;                 // serial this session was licensed with
-
     // Synth engine (public: the test harness drives it directly to verify
     // that mod-matrix routing actually reaches the audio path).
     goa::GoaSynth synth;
@@ -246,6 +227,8 @@ private:
     juce::dsp::Phaser<float> phaser;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayL, delayR;
     juce::dsp::Reverb reverb;
+    // Audio-thread transition tracking: clear stored tails once when powered off.
+    std::array<bool, 5> fxWasEnabled { true, true, true, true, true };
     // FX duck: block-rate envelope of the dry synth peak (audio-thread only).
     float duckEnv = 0.0f;
     // Shimmer: dual-tap crossfade pitch shifter (x2 = octave up) over a small

@@ -289,6 +289,15 @@ Note number, pitch bend, expression/breath CC, per-note random, transport, LFO 3
 - **Known limitation to document:** `masterHQ` oversamples the *voice* path only
   (`Source/PluginProcessor.h:204-207`), so a post-FX waveshaper will alias. Either
   document it, or run this stage in a 2x oversampler when HQ is on.
+- **Known limitation 2 (measured, then fixed):** the sub-samples used to be
+  combined by a plain box average, whose stopband only reaches about -24 dB at
+  the fold edge, so harmonics the higher internal rate rendered legitimately
+  folded back in almost intact and 2X/4X measured a *higher* in-band alias floor
+  than OFF on a bright saw. They now pass through a windowed-sinc decimation FIR
+  (`osFrames` in `Source/SynthEngine.h`) whose stopband starts where the folding
+  does. On the same probe 2X/4X now sit 4-42 dB *below* OFF, and ClipTest's alias
+  probe asserts that (printed for C5..C8 on every run; an independent numpy run
+  over the same dumped WAVs reproduces it).
 
 ### Stage F3 — flanger
 

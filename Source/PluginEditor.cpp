@@ -1,8 +1,8 @@
 #include "PluginEditor.h"
+#include "SecretStore.h"
 #include "AiCloudGen.h"
 #include "AiPatchGen.h"
 #include "LearnedPatches.h"
-#include "License.h"
 #include "Presets.h"
 #include "UserPresets.h"
 
@@ -176,7 +176,6 @@ static void walkRetint (juce::Component* c)
     else if (auto* a = dynamic_cast<AiOverlay*> (c))   a->retint();
     else if (auto* sv = dynamic_cast<SavePresetOverlay*> (c)) sv->retint();
     else if (auto* br = dynamic_cast<PresetBrowserOverlay*> (c)) br->retint();
-    else    if      (auto* lc = dynamic_cast<LicenseOverlay*> (c))       lc->retint();
     for (auto* child : c->getChildren())
         walkRetint (child);
 }
@@ -425,6 +424,10 @@ juce::String liveValueText (juce::AudioProcessorValueTreeState& apvts,
         return juce::String (juce::roundToInt (v * 100.0f)) + unit ("%");
     if (id == param::osc1Oct || id == param::osc2Oct || id == param::subOct)
         return juce::String (juce::roundToInt (v)) + unit ("oct");
+    // Start phases are in degrees. Without this they fell through to the 0..1
+    // "%" fallback and read "9000 %" at 90 degrees.
+    if (id == param::osc1Phase || id == param::osc2Phase || id == param::subPhase)
+        return juce::String (juce::roundToInt (v)) + unit ("deg");
     if (id == param::tuningFine)
         return dropUnit ? juce::String (juce::roundToInt (v))
                         : (v >= 0.0f ? "+" : "") + f (v, 1) + unit ("ct");
@@ -439,6 +442,8 @@ juce::String liveValueText (juce::AudioProcessorValueTreeState& apvts,
 
 void Ctl::retint()
 {
+    const auto accent = isEnabled() ? goaui::accent : textDim.withSaturation (0.0f);
+    const auto textBright = isEnabled() ? goaui::textBright : textDim.withSaturation (0.0f);
     label.setColour (juce::Label::textColourId, textDim);
     combo.setColour (juce::ComboBox::backgroundColourId, bgPanelLo);
     combo.setColour (juce::ComboBox::textColourId, textBright);
@@ -505,6 +510,18 @@ void Ctl::resized()
 // and amount); children are transparent so the dots stay visible.
 void Ctl::paint (juce::Graphics& g)
 {
+    if (! isEnabled())
+    {
+        if (! useCombo)
+        {
+            auto band = getLocalBounds().removeFromTop (labelLine + readoutLine)
+                            .removeFromBottom (readoutLine);
+            g.setColour (textDim.withSaturation (0.0f));
+            g.setFont (juce::Font (juce::FontOptions (7.0f, juce::Font::bold)));
+            g.drawText (liveValueText (*modSource, paramId, true), band, juce::Justification::centredRight);
+        }
+        return;
+    }
     int src[3];
     float amt[3];
     const int n = modDotSources (*modSource, paramId, src, amt);
@@ -640,7 +657,7 @@ void Ctl::paint (juce::Graphics& g)
 // Pick flash on top of the knob (children stay visible above the glow).
 void Ctl::paintOverChildren (juce::Graphics& g)
 {
-    paintFlash (g, *this, flashFade());
+    if (isEnabled()) paintFlash (g, *this, flashFade());
 }
 
 // Lock mode: the knob and combo stop taking mouse clicks, so the click falls
@@ -657,7 +674,7 @@ void Ctl::mouseDown (const juce::MouseEvent&)
 {
     // Only reachable while lock mode is armed (otherwise the slider/combo take
     // the event), which is exactly when a click means "toggle my lock".
-    if (lockMode && onLockClick)
+    if (isEnabled() && lockMode && onLockClick)
         onLockClick();
 }
 
@@ -708,8 +725,12 @@ void SwitchLAF::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b,
         borderC = border.brighter (0.25f);
     }
 
+    // Inset track with subtle inner top shadow
     g.setColour (track);
     g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+    g.setColour (bgDark.withAlpha (0.4f));
+    g.drawHorizontalLine (juce::roundToInt (r.getY() + 1.0f), r.getX() + 2.0f, r.getRight() - 2.0f);
+
     g.setColour (borderC);
     g.drawRoundedRectangle (r.reduced (0.5f), r.getHeight() * 0.5f, 1.0f);
 
@@ -724,20 +745,35 @@ void SwitchLAF::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b,
     }
 
     // Thumb: covers the active side; tick drawn only when engaged.
+    // Must fill thumb with solid accent when ON to strictly satisfy OverlayTest countAccent
     const auto thumb = juce::Rectangle<float> (r.getHeight() * 0.64f, r.getHeight())
                            .translated (on ? r.getRight() - r.getHeight() * 0.82f
                                            : r.getX() + r.getHeight() * 0.18f,
                                         r.getY());
-    g.setColour (on ? accent : bgPanel.brighter (0.08f));
-    g.fillRoundedRectangle (thumb, thumb.getHeight() * 0.5f);
+
     if (on)
     {
-        g.setColour (bgDark);
+        // Solid accent thumb fill with slight glow
+        g.setColour (accent);
+        g.fillRoundedRectangle (thumb, thumb.getHeight() * 0.5f);
+
+        // Tactile white tick mark on active accent thumb
+        g.setColour (juce::Colours::white.withAlpha (0.90f));
         const float inset = thumb.getHeight() * 0.30f;
         const float cy = thumb.getCentreY();
-        g.drawLine (thumb.getX() + inset, cy, thumb.getRight() - inset, cy, 1.4f);
+        g.drawLine (thumb.getX() + inset, cy, thumb.getRight() - inset, cy, 1.5f);
         g.drawLine (thumb.getCentreX(), thumb.getY() + inset,
-                    thumb.getCentreX(), thumb.getBottom() - inset, 1.4f);
+                    thumb.getCentreX(), thumb.getBottom() - inset, 1.5f);
+    }
+    else
+    {
+        // Sleek matte metallic thumb when off
+        juce::ColourGradient offThumb (bgPanel.brighter (0.16f), thumb.getX(), thumb.getY(),
+                                       bgPanel.darker (0.10f), thumb.getX(), thumb.getBottom(), false);
+        g.setGradientFill (offThumb);
+        g.fillRoundedRectangle (thumb, thumb.getHeight() * 0.5f);
+        g.setColour (border.brighter (0.1f));
+        g.drawRoundedRectangle (thumb.reduced (0.5f), thumb.getHeight() * 0.5f, 1.0f);
     }
 }
 
@@ -817,38 +853,121 @@ void Panel::retint()
     repaint();
 }
 
+void Panel::resized()
+{
+    powerButton.setBounds (3, 1, 18, 16);
+}
+
+void Panel::PowerButton::paintButton (juce::Graphics& g, bool highlighted, bool)
+{
+    const auto col = panel.isModuleEnabled() ? panel.headCol : textDim.withSaturation (0.0f);
+    const juce::Rectangle<float> beacon (4.0f, 6.0f, 9.0f, 4.0f);
+    g.setColour (col.withAlpha (panel.isModuleEnabled() ? 0.28f : 0.08f));
+    g.fillRoundedRectangle (beacon.expanded (1.5f), 2.5f);
+    g.setColour (col.withAlpha (panel.isModuleEnabled() ? 1.0f : 0.4f));
+    g.fillRoundedRectangle (beacon, 2.0f);
+    if (highlighted || hasKeyboardFocus (false))
+    {
+        g.setColour (col.withAlpha (0.7f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 3.0f, 1.0f);
+    }
+}
+
+void Panel::bindPower (juce::AudioProcessorValueTreeState& state, const char* parameterId,
+                      std::initializer_list<juce::Component*> controls,
+                      std::function<void()> beforeToggle)
+{
+    for (auto* c : controls)
+        powerControls.emplace_back (c);
+    powerButton.setName (title + " power");
+    powerButton.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    powerButton.setClickingTogglesState (true);
+    addAndMakeVisible (powerButton);
+    powerAttachment = std::make_unique<juce::ParameterAttachment> (
+        *state.getParameter (parameterId), [this] (float value) { setModuleEnabled (value > 0.5f); });
+    powerAttachment->sendInitialUpdate();
+    powerButton.onClick = [this, beforeToggle]
+    {
+        if (beforeToggle) beforeToggle();
+        const bool enabled = powerButton.getToggleState();
+        powerAttachment->setValueAsCompleteGesture (enabled ? 1.0f : 0.0f);
+        setModuleEnabled (enabled);
+    };
+}
+
+void Panel::setModuleEnabled (bool enabled)
+{
+    moduleEnabled = enabled;
+    powerButton.setToggleState (enabled, juce::dontSendNotification);
+    powerButton.setTooltip (title + (enabled ? ": on - click to bypass" : ": bypassed - click to enable"));
+    for (auto& c : powerControls)
+        if (c != nullptr)
+        {
+            c->setEnabled (enabled);
+            c->setAlpha (enabled ? 1.0f : 0.4f);
+            if (auto* ctl = dynamic_cast<Ctl*> (c.getComponent())) ctl->retint();
+        }
+    repaint();
+}
+
 void Panel::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
+    const auto headCol = moduleEnabled ? this->headCol : textDim.withSaturation (0.0f);
+    const auto textBright = moduleEnabled ? goaui::textBright : textDim.withSaturation (0.0f);
+    const auto bgPanel = moduleEnabled ? goaui::bgPanel : goaui::bgPanel.withSaturation (0.0f);
+    const auto bgPanelLo = moduleEnabled ? goaui::bgPanelLo : goaui::bgPanelLo.withSaturation (0.0f);
+    const auto bgHeader = moduleEnabled ? goaui::bgHeader : goaui::bgHeader.withSaturation (0.0f);
 
-    juce::ColourGradient grad (bgPanel.brighter (0.04f), b.getX(), b.getY(),
-                               bgPanelLo, b.getX(), b.getBottom(), false);
+    // Chassis background with subtle vertical lighting
+    juce::ColourGradient grad (bgPanel.brighter (0.05f), b.getX(), b.getY(),
+                               bgPanelLo.darker (0.04f), b.getX(), b.getBottom(), false);
     g.setGradientFill (grad);
-    g.fillRoundedRectangle (b, 6.0f);
+    g.fillRoundedRectangle (b, 5.0f);
 
-    // Panel lift: subtle inner highlight on hover.
+    // Subtle specular edge highlight on the very top rim
+    g.setColour (juce::Colours::white.withAlpha (0.05f));
+    g.drawHorizontalLine (1, b.getX() + 5.0f, b.getRight() - 5.0f);
+
+    // Panel hover lift
     if (isMouseOver())
     {
-        g.setColour (border.brighter (0.25f).withAlpha (0.45f));
+        g.setColour (border.brighter (0.35f).withAlpha (0.40f));
         g.drawHorizontalLine (1, b.getX() + 4.0f, b.getRight() - 4.0f);
     }
 
     auto head = b.removeFromTop (18.0f);
-    g.setColour (bgHeader);
-    g.fillRoundedRectangle (head, 6.0f);
+    juce::ColourGradient headGrad (bgHeader.brighter (0.04f), head.getX(), head.getY(),
+                                   bgHeader.darker (0.02f), head.getX(), head.getBottom(), false);
+    g.setGradientFill (headGrad);
+    g.fillRoundedRectangle (head, 5.0f);
     g.fillRect (head.withTrimmedTop (7.0f));
 
-    g.setColour (headCol);
-    g.fillEllipse (head.getX() + 7.0f, head.getCentreY() - 2.5f, 5.0f, 5.0f);
+    // Decorative lights stay as before; powered modules use the child button.
+    if (! powerButton.isVisible())
+    {
+        const float beaconW = 9.0f;
+        const float beaconH = 4.0f;
+        auto beacon = juce::Rectangle<float> (head.getX() + 7.0f, head.getCentreY() - beaconH * 0.5f,
+                                              beaconW, beaconH);
+        g.setColour (headCol.withAlpha (0.28f));
+        g.fillRoundedRectangle (beacon.expanded (1.5f), 2.5f);
+        g.setColour (headCol);
+        g.fillRoundedRectangle (beacon, 2.0f);
+    }
 
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)));
-    g.drawText (title.toUpperCase(), head.reduced (17.0f, 0.0f), juce::Justification::centredLeft);
+    // Crisp header typography
+    g.setColour (textBright);
+    g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+    g.drawText (title.toUpperCase(), head.withTrimmedLeft (22.0f).reduced (4.0f, 0.0f), juce::Justification::centredLeft);
 
-    g.setColour (headCol.withAlpha (0.35f));
+    // Modern glowing neon hairline divider under header
+    g.setColour (headCol.withAlpha (0.50f));
     g.fillRect (b.getX() + 6.0f, head.getBottom() - 1.0f, b.getWidth() - 12.0f, 1.0f);
 
+    // Precision chassis outer frame
     g.setColour (border.withAlpha (0.85f));
-    g.drawRoundedRectangle (b.reduced (0.5f), 6.0f, 1.0f);
+    g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.0f);
 }
 
 //==============================================================================
@@ -1073,10 +1192,18 @@ void WaveDisplay::applyStroke (juce::Point<float> pos, bool erase)
 void WaveDisplay::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour (bgInset);
-    g.fillRoundedRectangle (b, 3.0f);
-    g.setColour (border.withAlpha (0.7f));
-    g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+
+    // Recessed dark display screen
+    juce::ColourGradient scrnGrad (bgInset.darker (0.12f), b.getX(), b.getY(),
+                                   bgInset, b.getX(), b.getBottom(), false);
+    g.setGradientFill (scrnGrad);
+    g.fillRoundedRectangle (b, 3.5f);
+
+    // Subtle inner vignette
+    g.setColour (bgDark.withAlpha (0.45f));
+    g.drawRoundedRectangle (b.reduced (0.5f), 3.5f, 1.0f);
+    g.setColour (border.withAlpha (0.75f));
+    g.drawRoundedRectangle (b.reduced (0.5f), 3.5f, 1.0f);
 
     const int w = juce::jlimit (0, 5, (int) goa::ld (waveValue));
 
@@ -1110,7 +1237,7 @@ void WaveDisplay::paint (juce::Graphics& g)
                                               / (float) goa::UserWave::numFrames;
                 juce::Path gp;
                 buildCurve (gp, [wv, f] (float t) { return wv->sampleFrame (t, f); });
-                g.setColour (col.withAlpha (0.06f + 0.14f * closeness));
+                g.setColour (col.withAlpha (0.05f + 0.12f * closeness));
                 g.strokePath (gp, juce::PathStrokeType (1.0f));
             }
 
@@ -1119,10 +1246,22 @@ void WaveDisplay::paint (juce::Graphics& g)
             {
                 juce::Path p;
                 buildCurve (p, [wv, livePos] (float t) { return wv->sample (t, livePos); });
-                g.setColour (col.withAlpha (0.30f));
-                g.strokePath (p, juce::PathStrokeType (3.5f));
-                g.setColour (col);
-                g.strokePath (p, juce::PathStrokeType (1.5f));
+
+                // Fill under curve
+                juce::Path fillP = p;
+                fillP.lineTo (cb.getRight(), cb.getBottom());
+                fillP.lineTo (cb.getX(), cb.getBottom());
+                fillP.closeSubPath();
+                juce::ColourGradient fillGrad (col.withAlpha (0.16f), cb.getX(), mid - amp,
+                                               col.withAlpha (0.01f), cb.getX(), cb.getBottom(), false);
+                g.setGradientFill (fillGrad);
+                g.fillPath (fillP);
+
+                // Multi-layer neon strokes
+                g.setColour (col.withAlpha (0.35f));
+                g.strokePath (p, juce::PathStrokeType (3.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                g.setColour (col.brighter (0.2f));
+                g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
 
             // Frame being edited, drawn bright on top (from the edit surface).
@@ -1135,7 +1274,7 @@ void WaveDisplay::paint (juce::Graphics& g)
                     const int i = (int) (tt * (float) (goa::UserWave::size - 1));
                     return ed[i];
                 });
-                g.setColour (textBright.withAlpha (0.9f));
+                g.setColour (textBright.withAlpha (0.95f));
                 g.strokePath (p, juce::PathStrokeType (1.2f));
             }
 
@@ -1217,10 +1356,22 @@ void WaveDisplay::paint (juce::Graphics& g)
         if (i == 0) p.startNewSubPath (x, mid - v * amp);
         else        p.lineTo (x, mid - v * amp);
     }
-    g.setColour (col.withAlpha (0.28f));
-    g.strokePath (p, juce::PathStrokeType (3.5f));
-    g.setColour (col);
-    g.strokePath (p, juce::PathStrokeType (1.5f));
+
+    // Gradient fill under waveform
+    juce::Path fillP = p;
+    fillP.lineTo (b.getRight(), b.getBottom());
+    fillP.lineTo (b.getX(), b.getBottom());
+    fillP.closeSubPath();
+    juce::ColourGradient fillGrad (col.withAlpha (0.16f), b.getX(), mid - amp,
+                                   col.withAlpha (0.01f), b.getX(), b.getBottom(), false);
+    g.setGradientFill (fillGrad);
+    g.fillPath (fillP);
+
+    // Glowing neon waveform line
+    g.setColour (col.withAlpha (0.35f));
+    g.strokePath (p, juce::PathStrokeType (3.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (col.brighter (0.18f));
+    g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 //==============================================================================
@@ -1251,12 +1402,17 @@ void FilterGraph::timerCallback()
 void FilterGraph::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour (bgInset);
-    g.fillRoundedRectangle (b, 3.0f);
-    g.setColour (border.withAlpha (0.7f));
-    g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
 
-    g.setColour (border.withAlpha (0.30f));
+    // Recessed dark display screen
+    juce::ColourGradient scrnGrad (bgInset.darker (0.12f), b.getX(), b.getY(),
+                                   bgInset, b.getX(), b.getBottom(), false);
+    g.setGradientFill (scrnGrad);
+    g.fillRoundedRectangle (b, 3.5f);
+    g.setColour (border.withAlpha (0.75f));
+    g.drawRoundedRectangle (b.reduced (0.5f), 3.5f, 1.0f);
+
+    // Modern frequency gridlines
+    g.setColour (border.withAlpha (0.22f));
     for (int i = 1; i < 4; ++i)
     {
         const float x = b.getX() + b.getWidth() * (float) i / 4.0f;
@@ -1297,24 +1453,28 @@ void FilterGraph::paint (juce::Graphics& g)
         else         curve.lineTo ((float) px, y);
     }
 
+    // Smooth gradient fill under curve
     juce::Path fill = curve;
     fill.lineTo ((float) Wpx, b.getBottom());
     fill.lineTo (0.0f, b.getBottom());
     fill.closeSubPath();
-    g.setColour (col.withAlpha (0.15f));
+    juce::ColourGradient fillGrad (col.withAlpha (0.22f), b.getX(), b.getY(),
+                                   col.withAlpha (0.02f), b.getX(), b.getBottom(), false);
+    g.setGradientFill (fillGrad);
     g.fillPath (fill);
 
-    // Glow stroke for the filter curve.
+    // Multi-layer glowing neon stroke for the filter curve
     g.setColour (col.withAlpha (0.35f));
-    g.strokePath (curve, juce::PathStrokeType (3.5f,
+    g.strokePath (curve, juce::PathStrokeType (3.8f,
         juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (col.brighter (0.15f));
-    g.strokePath (curve, juce::PathStrokeType (1.5f,
+    g.setColour (col.brighter (0.22f));
+    g.strokePath (curve, juce::PathStrokeType (1.6f,
         juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    // Illuminated cutoff cursor line
     const float xc = std::log10 (cHz / 20.0f) / 3.0f * b.getWidth() + b.getX();
-    g.setColour (textDim.withAlpha (0.55f));
-    g.drawLine ({ xc, b.getY() + 2.0f, xc, b.getBottom() - 2.0f }, 1.0f);
+    g.setColour (col.withAlpha (0.75f));
+    g.drawLine ({ xc, b.getY() + 2.0f, xc, b.getBottom() - 2.0f }, 1.2f);
 }
 
 //==============================================================================
@@ -1362,11 +1522,15 @@ EnvGraph::Geo EnvGraph::geo() const
 void EnvGraph::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour (bgInset);
-    g.fillRoundedRectangle (b, 3.0f);
+
+    // Recessed dark display screen
+    juce::ColourGradient scrnGrad (bgInset.darker (0.12f), b.getX(), b.getY(),
+                                   bgInset, b.getX(), b.getBottom(), false);
+    g.setGradientFill (scrnGrad);
+    g.fillRoundedRectangle (b, 3.5f);
     paintFlash (g, *this, flashFade());   // MOD source-pick confirmation
-    g.setColour (border.withAlpha (0.7f));
-    g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+    g.setColour (border.withAlpha (0.75f));
+    g.drawRoundedRectangle (b.reduced (0.5f), 3.5f, 1.0f);
 
     const auto G = geo();
     const float xA = G.wA, xD = G.wA + G.wD, xS = xD + G.wS, xR = xS + G.wR;
@@ -1380,18 +1544,31 @@ void EnvGraph::paint (juce::Graphics& g)
     shape.lineTo (juce::jmin (xR, G.w), G.hBot);
     shape.closeSubPath();
 
-    g.setColour (col.withAlpha (0.16f));
+    // Soft gradient fill under envelope
+    juce::ColourGradient fillGrad (col.withAlpha (0.24f), b.getX(), G.hTop,
+                                   col.withAlpha (0.02f), b.getX(), G.hBot, false);
+    g.setGradientFill (fillGrad);
     g.fillPath (shape);
-    g.setColour (col);
-    g.strokePath (shape, juce::PathStrokeType (1.6f));
 
+    // Glowing envelope stroke
+    g.setColour (col.withAlpha (0.35f));
+    g.strokePath (shape, juce::PathStrokeType (3.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (col.brighter (0.2f));
+    g.strokePath (shape, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Multi-layer illuminated glass bead handles
     const float nodes[3][2] = { { xA, G.hTop }, { xD, G.susY }, { xR, G.hBot } };
     for (auto& n : nodes)
     {
-        g.setColour (col.withAlpha (0.30f));
-        g.fillEllipse (n[0] - 4.5f, n[1] - 4.5f, 9.0f, 9.0f);
-        g.setColour (textBright);
-        g.fillEllipse (n[0] - 2.5f, n[1] - 2.5f, 5.0f, 5.0f);
+        // Outer glow
+        g.setColour (col.withAlpha (0.35f));
+        g.fillEllipse (n[0] - 5.0f, n[1] - 5.0f, 10.0f, 10.0f);
+        // Bevel core
+        g.setColour (col.brighter (0.3f));
+        g.fillEllipse (n[0] - 3.0f, n[1] - 3.0f, 6.0f, 6.0f);
+        // Specular center
+        g.setColour (juce::Colours::white);
+        g.fillEllipse (n[0] - 1.5f, n[1] - 1.5f, 3.0f, 3.0f);
     }
 }
 
@@ -1467,11 +1644,15 @@ float LfoGraph::shapeAt (int w, float p) const
 void LfoGraph::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    g.setColour (bgInset);
-    g.fillRoundedRectangle (b, 3.0f);
+
+    // Recessed dark display screen
+    juce::ColourGradient scrnGrad (bgInset.darker (0.12f), b.getX(), b.getY(),
+                                   bgInset, b.getX(), b.getBottom(), false);
+    g.setGradientFill (scrnGrad);
+    g.fillRoundedRectangle (b, 3.5f);
     paintFlash (g, *this, flashFade());   // MOD source-pick confirmation
-    g.setColour (border.withAlpha (0.7f));
-    g.drawRoundedRectangle (b.reduced (0.5f), 3.0f, 1.0f);
+    g.setColour (border.withAlpha (0.75f));
+    g.drawRoundedRectangle (b.reduced (0.5f), 3.5f, 1.0f);
 
     const int w = juce::jlimit (0, 3, (int) goa::ld (wave));
     const float rateHz = juce::jmax (0.02f, goa::ld (rate));
@@ -1489,10 +1670,22 @@ void LfoGraph::paint (juce::Graphics& g)
         if (i == 0) p.startNewSubPath (x, mid - v * amp);
         else        p.lineTo (x, mid - v * amp);
     }
-    g.setColour (col.withAlpha (0.28f));
-    g.strokePath (p, juce::PathStrokeType (3.0f));
-    g.setColour (col);
-    g.strokePath (p, juce::PathStrokeType (1.5f));
+
+    // Gradient fill under LFO waveform
+    juce::Path fillP = p;
+    fillP.lineTo (b.getRight(), b.getBottom());
+    fillP.lineTo (b.getX(), b.getBottom());
+    fillP.closeSubPath();
+    juce::ColourGradient fillGrad (col.withAlpha (0.18f), b.getX(), mid - amp,
+                                   col.withAlpha (0.01f), b.getX(), b.getBottom(), false);
+    g.setGradientFill (fillGrad);
+    g.fillPath (fillP);
+
+    // Glowing neon LFO wave
+    g.setColour (col.withAlpha (0.35f));
+    g.strokePath (p, juce::PathStrokeType (3.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (col.brighter (0.2f));
+    g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
     const float ph = (float) std::fmod (now * (double) rateHz, 1.0);
@@ -1500,10 +1693,17 @@ void LfoGraph::paint (juce::Graphics& g)
     const float yv = mid - shapeAt (w, ptt) * amp;
     const float xv = b.getX() + ph * b.getWidth();
 
-    g.setColour (textDim.withAlpha (0.35f));
+    // Laser cursor line + glowing bead indicator
+    g.setColour (col.withAlpha (0.50f));
     g.drawLine ({ xv, b.getY() + 2.0f, xv, b.getBottom() - 2.0f }, 1.0f);
-    g.setColour (textBright);
-    g.fillEllipse (xv - 3.0f, yv - 3.0f, 6.0f, 6.0f);
+
+    // Glowing bead
+    g.setColour (col.withAlpha (0.4f));
+    g.fillEllipse (xv - 4.5f, yv - 4.5f, 9.0f, 9.0f);
+    g.setColour (col.brighter (0.3f));
+    g.fillEllipse (xv - 2.5f, yv - 2.5f, 5.0f, 5.0f);
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (xv - 1.2f, yv - 1.2f, 2.4f, 2.4f);
 }
 
 //==============================================================================
@@ -2249,24 +2449,31 @@ void LevelMeter::paint (juce::Graphics& g)
     auto drawBar = [&] (juce::Rectangle<float> row, float v, float peak, juce::Colour fill)
     {
         auto bar = row;
-        g.setColour (goaui::bgInset);
-        g.fillRoundedRectangle (bar, 2.0f);
+        // Recessed track channel
+        g.setColour (goaui::bgInset.darker (0.15f));
+        g.fillRoundedRectangle (bar, 2.5f);
+
         if (v > 0.002f)
         {
-            g.setColour (fill);
-            g.fillRoundedRectangle (bar.withWidth (juce::jmax (2.0f, bar.getWidth() * v)), 2.0f);
+            auto fillRect = bar.withWidth (juce::jmax (2.0f, bar.getWidth() * v));
+            juce::ColourGradient barGrad (fill.brighter (0.15f), fillRect.getX(), fillRect.getY(),
+                                          fill.darker (0.10f), fillRect.getX(), fillRect.getBottom(), false);
+            g.setGradientFill (barGrad);
+            g.fillRoundedRectangle (fillRect, 2.0f);
         }
-        // Peak-hold tick: a 1.5 px vertical mark that sits at the recent peak
-        // for ~1.2 s, then falls back at ~12 dB/s, exactly how DAWs make
-        // transients readable against fast-moving programme material.
+
+        // Peak-hold tick: glowing indicator
         if (peak > 0.004f)
         {
             const float px = juce::jmin (bar.getWidth() - 1.0f, bar.getWidth() * peak);
-            g.setColour (goaui::textBright.withAlpha (0.85f));
+            g.setColour (goaui::textBright);
             g.fillRect (bar.getX() + px - 0.75f, bar.getY(), 1.5f, bar.getHeight());
+            g.setColour (goaui::textBright.withAlpha (0.4f));
+            g.fillRect (bar.getX() + px - 1.5f, bar.getY(), 3.0f, bar.getHeight());
         }
-        g.setColour (goaui::border);
-        g.drawRoundedRectangle (bar.reduced (0.5f), 2.0f, 1.0f);
+
+        g.setColour (goaui::border.withAlpha (0.8f));
+        g.drawRoundedRectangle (bar.reduced (0.5f), 2.5f, 1.0f);
     };
 
     // Green up to about -6 dBFS, amber to -1, red above: the same convention
@@ -2330,33 +2537,84 @@ void Keyboard::paint (juce::Graphics& g)
 {
     g.fillAll (bgInset);
     const float ww = (float) getWidth() / (float) numWhite;
+    const float h = (float) getHeight();
 
+    // White keys
     for (int i = 0; i < numWhite; ++i)
     {
-        auto r = juce::Rectangle<float> (i * ww, 0.0f, ww, (float) getHeight());
+        auto r = juce::Rectangle<float> (i * ww, 0.0f, ww, h);
         const bool pressed = held == noteForWhite (i);
-        g.setColour (pressed ? accent.withAlpha (0.45f) : keyWhite);
-        g.fillRect (r.reduced (0.5f, 0.0f));
+
+        if (pressed)
+        {
+            // Vibrant glowing accent fill
+            juce::ColourGradient pressGrad (accent.withAlpha (0.75f), r.getX(), 0.0f,
+                                            accent.withAlpha (0.45f), r.getX(), h, false);
+            g.setGradientFill (pressGrad);
+            g.fillRoundedRectangle (r.reduced (0.5f, 0.0f), 2.5f);
+        }
+        else
+        {
+            // Ivory white key with subtle vertical depth gradient and molded bottom
+            juce::ColourGradient keyGrad (keyWhite, r.getX(), 0.0f,
+                                          keyWhite.darker (0.08f), r.getX(), h, false);
+            g.setGradientFill (keyGrad);
+            g.fillRoundedRectangle (r.reduced (0.5f, 0.0f), 2.0f);
+
+            // Subtle bottom specular highlight
+            g.setColour (juce::Colours::white.withAlpha (0.4f));
+            g.drawHorizontalLine (juce::roundToInt (h - 2.0f), r.getX() + 1.0f, r.getRight() - 1.0f);
+        }
+
+        g.setColour (border.withAlpha (0.45f));
+        g.drawRect (r.reduced (0.5f, 0.0f), 0.5f);
+
         if (i % 7 == 0)
         {
             g.setColour (keyDim);
-            g.setFont (juce::FontOptions (8.0f));
+            g.setFont (juce::Font (juce::FontOptions (8.0f, juce::Font::bold)));
             static const char* names[7] = { "C", "D", "E", "F", "G", "A", "B" };
             g.drawText (juce::String (names[i % 7]) + juce::String (startNote / 12 - 1),
-                        r, juce::Justification::centredBottom);
+                        r.withTrimmedBottom (3.0f), juce::Justification::centredBottom);
         }
     }
 
+    // Black keys with drop shadow and top bevel highlight
+    const float blackH = h * 0.62f;
     for (int i = 0; i < numWhite - 1; ++i)
     {
         if (! blackAfter (i))
             continue;
         const float x = (i + 1) * ww - ww * 0.3f;
-        auto r = juce::Rectangle<float> (x, 0.0f, ww * 0.6f, (float) getHeight() * 0.62f);
-        g.setColour (held == noteForWhite (i) + 1 ? accent.withAlpha (0.65f) : keyBlack);
-        g.fillRect (r);
-        g.setColour (border);
-        g.drawRect (r, 1.0f);
+        auto r = juce::Rectangle<float> (x, 0.0f, ww * 0.6f, blackH);
+        const bool pressed = held == noteForWhite (i) + 1;
+
+        // Ambient drop shadow onto white keys
+        g.setColour (bgDark.withAlpha (0.45f));
+        g.fillRect (r.getX() - 1.0f, 0.0f, r.getWidth() + 2.0f, r.getHeight() + 2.0f);
+
+        if (pressed)
+        {
+            juce::ColourGradient pressGrad (accent.brighter (0.1f), r.getX(), 0.0f,
+                                            accent.darker (0.2f), r.getX(), blackH, false);
+            g.setGradientFill (pressGrad);
+            g.fillRoundedRectangle (r, 2.0f);
+        }
+        else
+        {
+            // Sleek matte black key gradient with top bevel edge
+            juce::ColourGradient keyGrad (keyBlack.brighter (0.12f), r.getX(), 0.0f,
+                                          keyBlack.darker (0.10f), r.getX(), blackH, false);
+            g.setGradientFill (keyGrad);
+            g.fillRoundedRectangle (r, 2.0f);
+
+            // Top specular edge
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
+            g.drawHorizontalLine (1, r.getX() + 1.0f, r.getRight() - 1.0f);
+        }
+
+        g.setColour (border.withAlpha (0.85f));
+        g.drawRoundedRectangle (r, 2.0f, 0.75f);
     }
 }
 
@@ -2403,9 +2661,11 @@ void Keyboard::setOctave (int oct)
 
 //==============================================================================
 void GoaLAF::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
-                               float startAngle, float endAngle, juce::Slider&)
+                               float startAngle, float endAngle, juce::Slider& slider)
 {
     juce::ignoreUnused (startAngle, endAngle);
+    const auto accent = slider.isEnabled() ? goaui::accent : textDim.withSaturation (0.0f);
+    const auto textBright = slider.isEnabled() ? goaui::textBright : textDim.withSaturation (0.0f);
 
     // Sweep: minimum = 9 o'clock (fully left), maximum = 3 o'clock (fully right),
     // clockwise over the top. Pointer, value arc and track all share this geometry.
@@ -2420,49 +2680,104 @@ void GoaLAF::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, fl
     const float cy = r.getCentreY();
     const float p = juce::jlimit (0.0f, 1.0f, pos);
 
-    juce::ColourGradient body (knobTop, cx, cy - rad,
-                               knobBottom, cx, cy + rad, false);
-    g.setGradientFill (body);
-    g.fillEllipse (cx - rad, cy - rad, rad * 2.0f, rad * 2.0f);
-    g.setColour (knobRim);
-    g.drawEllipse (cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.0f);
+    // 1. Ambient drop shadow ring underneath the knob for modern depth
+    g.setColour (bgDark.withAlpha (0.45f));
+    g.fillEllipse (cx - rad, cy - rad + 1.5f, rad * 2.0f, rad * 2.0f);
 
+    // 2. Machined bevel rim with directional light (top-left highlight, bottom-right shadow)
+    juce::ColourGradient rimGrad (knobRim.brighter (0.25f), cx - rad, cy - rad,
+                                  knobRim.darker (0.35f), cx + rad, cy + rad, false);
+    g.setGradientFill (rimGrad);
+    g.fillEllipse (cx - rad, cy - rad, rad * 2.0f, rad * 2.0f);
+
+    // 3. Tactile matte metallic knob face
+    const float faceRad = rad * 0.90f;
+    juce::ColourGradient body (knobTop.brighter (0.08f), cx, cy - faceRad,
+                               knobBottom.darker (0.12f), cx, cy + faceRad, false);
+    g.setGradientFill (body);
+    g.fillEllipse (cx - faceRad, cy - faceRad, faceRad * 2.0f, faceRad * 2.0f);
+
+    // 4. Concentric micro-groove border on face edge
+    g.setColour (border.withAlpha (0.35f));
+    g.drawEllipse (cx - faceRad, cy - faceRad, faceRad * 2.0f, faceRad * 2.0f, 0.75f);
+
+    // 5. Recessed center cap with inverse metallic gradient
+    const float capRad = faceRad * 0.38f;
+    juce::ColourGradient capGrad (knobBottom.darker (0.18f), cx, cy - capRad,
+                                  knobTop.darker (0.05f), cx, cy + capRad, false);
+    g.setGradientFill (capGrad);
+    g.fillEllipse (cx - capRad, cy - capRad, capRad * 2.0f, capRad * 2.0f);
+    g.setColour (border.withAlpha (0.45f));
+    g.drawEllipse (cx - capRad, cy - capRad, capRad * 2.0f, capRad * 2.0f, 0.75f);
+
+    // 6. Outer background track arc (recessed groove)
+    const float arcRad = rad + 3.0f;
     juce::Path track;
-    track.addCentredArc (cx, cy, rad + 3.0f, rad + 3.0f, 0.0f, startA, endA, true);
-    g.setColour (knobTrack);
+    track.addCentredArc (cx, cy, arcRad, arcRad, 0.0f, startA, endA, true);
+    g.setColour (knobTrack.withAlpha (0.75f));
     g.strokePath (track, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    juce::Path val;
-    val.addCentredArc (cx, cy, rad + 3.0f, rad + 3.0f, 0.0f, startA,
-                       startA + (endA - startA) * p, true);
-    g.setColour (accent.withAlpha (0.22f));
-    g.strokePath (val, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (accent);
-    g.strokePath (val, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    // 7. Value arc: wide soft glow + crisp illuminated neon core
+    if (p > 0.001f)
+    {
+        juce::Path val;
+        val.addCentredArc (cx, cy, arcRad, arcRad, 0.0f, startA,
+                           startA + (endA - startA) * p, true);
+        // Soft outer neon bloom
+        g.setColour (accent.withAlpha (0.28f));
+        g.strokePath (val, juce::PathStrokeType (5.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        // Crisp laser core
+        g.setColour (accent);
+        g.strokePath (val, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
 
+    // 8. Illuminated pointer indicator: radial notch on knob face + glowing tip pip
     const float ang = startA + (endA - startA) * p;
     const float sn = std::sin (ang);
     const float cs = std::cos (ang);
-    g.setColour (textBright.withAlpha (0.9f));
-    g.drawLine (juce::Line<float> (cx + cs * rad * 0.35f, cy + sn * rad * 0.35f,
-                                   cx + cs * rad * 0.88f, cy + sn * rad * 0.88f), 1.6f);
-    g.fillEllipse (cx + cs * rad * 0.88f - 1.6f, cy + sn * rad * 0.88f - 1.6f, 3.2f, 3.2f);
+
+    // Radial needle line
+    g.setColour (textBright.withAlpha (0.95f));
+    g.drawLine (juce::Line<float> (cx + cs * capRad * 1.05f, cy + sn * capRad * 1.05f,
+                                   cx + cs * faceRad * 0.92f, cy + sn * faceRad * 0.92f), 1.8f);
+
+    // Outer indicator pip with subtle accent glow
+    const float pipX = cx + cs * faceRad * 0.92f;
+    const float pipY = cy + sn * faceRad * 0.92f;
+    g.setColour (accent.withAlpha (0.45f));
+    g.fillEllipse (pipX - 2.8f, pipY - 2.8f, 5.6f, 5.6f);
+    g.setColour (textBright);
+    g.fillEllipse (pipX - 1.5f, pipY - 1.5f, 3.0f, 3.0f);
 }
 
 void GoaLAF::drawComboBox (juce::Graphics& g, int w, int h, bool,
                            int, int, int, int, juce::ComboBox& box)
 {
     auto b = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
-    g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
-    g.fillRoundedRectangle (b, 3.0f);
-    g.setColour (box.findColour (juce::ComboBox::outlineColourId));
-    g.drawRoundedRectangle (b, 3.0f, 1.0f);
+    auto baseCol = box.findColour (juce::ComboBox::backgroundColourId);
 
-    const float ax = b.getRight() - 11.0f;
+    // Inset gradient for sleek depth
+    juce::ColourGradient bgGrad (baseCol.brighter (0.04f), b.getX(), b.getY(),
+                                 baseCol.darker (0.06f), b.getX(), b.getBottom(), false);
+    g.setGradientFill (bgGrad);
+    g.fillRoundedRectangle (b, 3.5f);
+
+    // Subtle top specular highlight hairline
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawHorizontalLine (juce::roundToInt (b.getY() + 1.0f), b.getX() + 2.0f, b.getRight() - 2.0f);
+
+    g.setColour (box.findColour (juce::ComboBox::outlineColourId));
+    g.drawRoundedRectangle (b, 3.5f, 1.0f);
+
+    // Modern crisp chevron arrow
+    const float ax = b.getRight() - 12.0f;
     const float cy = b.getCentreY();
+    juce::Path chevron;
+    chevron.startNewSubPath (ax, cy - 2.0f);
+    chevron.lineTo (ax + 3.5f, cy + 2.0f);
+    chevron.lineTo (ax + 7.0f, cy - 2.0f);
     g.setColour (box.findColour (juce::ComboBox::arrowColourId));
-    g.drawLine ({ ax, cy - 2.2f, ax + 3.5f, cy + 1.8f }, 1.5f);
-    g.drawLine ({ ax + 3.5f, cy + 1.8f, ax + 7.0f, cy - 2.2f }, 1.5f);
+    g.strokePath (chevron, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 juce::Font GoaLAF::getComboBoxFont (juce::ComboBox&)
@@ -2475,18 +2790,143 @@ void GoaLAF::drawButtonBackground (juce::Graphics& g, juce::Button& button, cons
 {
     auto base = baseIn;
     auto r = button.getLocalBounds().toFloat().reduced (0.5f);
-    if (down)
-        base = base.darker (0.30f);
-    else if (highlighted)
-        base = base.brighter (0.12f);
-    if (auto* tb = dynamic_cast<juce::ToggleButton*> (&button);
-        tb != nullptr && tb->getToggleState())
-        base = base.brighter (0.15f);
+    const bool isToggle = (dynamic_cast<juce::ToggleButton*> (&button) != nullptr)
+                       || button.getClickingTogglesState();
+    const bool isToggledOn = button.getToggleState();
 
-    g.setColour (base);
-    g.fillRoundedRectangle (r, 4.0f);
+    if (down)
+        base = base.darker (0.28f);
+    else if (highlighted)
+        base = base.brighter (0.14f);
+    if (isToggle && isToggledOn)
+        base = base.brighter (0.16f);
+
+    // Modern vertical gradient fill with top specular line
+    juce::ColourGradient btnGrad (base.brighter (0.07f), r.getX(), r.getY(),
+                                  base.darker (0.08f), r.getX(), r.getBottom(), false);
+    g.setGradientFill (btnGrad);
+    g.fillRoundedRectangle (r, 3.5f);
+
+    if (! down)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        g.drawHorizontalLine (juce::roundToInt (r.getY() + 1.0f), r.getX() + 2.0f, r.getRight() - 2.0f);
+    }
+
+    // Border: glow accent if toggled on or active, otherwise subtle border
+    if (isToggle && isToggledOn)
+    {
+        g.setColour (accent.withAlpha (0.85f));
+        g.drawRoundedRectangle (r, 3.5f, 1.2f);
+    }
+    else if (highlighted)
+    {
+        g.setColour (border.brighter (0.35f));
+        g.drawRoundedRectangle (r, 3.5f, 1.0f);
+    }
+    else
+    {
+        g.setColour (border.withAlpha (0.85f));
+        g.drawRoundedRectangle (r, 3.5f, 1.0f);
+    }
+}
+
+void GoaLAF::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+{
+    auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
+    juce::ColourGradient bgGrad (bgPanel.brighter (0.04f), 0.0f, 0.0f,
+                                 bgPanelLo, 0.0f, (float) height, false);
+    g.setGradientFill (bgGrad);
+    g.fillRoundedRectangle (r, 5.0f);
+
+    // Neon accent top border
+    g.setGradientFill (uvGradient ({ r.getX() + 4.0f, r.getY(), r.getWidth() - 8.0f, 2.0f }));
+    g.fillRect (r.getX() + 4.0f, r.getY(), r.getWidth() - 8.0f, 2.0f);
+
     g.setColour (border.withAlpha (0.9f));
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+}
+
+void GoaLAF::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area,
+                                bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
+                                bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
+                                const juce::Drawable* icon, const juce::Colour* textColour)
+{
+    if (isSeparator)
+    {
+        auto r = area.toFloat();
+        g.setColour (border.withAlpha (0.45f));
+        g.fillRect (r.getX() + 6.0f, r.getCentreY() - 0.5f, r.getWidth() - 12.0f, 1.0f);
+        return;
+    }
+
+    auto r = area.toFloat().reduced (3.0f, 1.0f);
+    if (isHighlighted && isActive)
+    {
+        g.setColour (accent.withAlpha (0.22f));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (accent.withAlpha (0.55f));
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+    }
+
+    juce::Colour tc = textBright;
+    if (! isActive)
+        tc = textDim.withAlpha (0.5f);
+    else if (textColour != nullptr)
+        tc = *textColour;
+    else if (isHighlighted)
+        tc = textBright;
+
+    auto textArea = area.reduced (10, 0);
+    if (isTicked)
+    {
+        const float tickX = (float) area.getX() + 8.0f;
+        const float tickY = (float) area.getCentreY();
+        g.setColour (accent);
+        g.fillEllipse (tickX - 2.5f, tickY - 2.5f, 5.0f, 5.0f);
+        textArea.removeFromLeft (12);
+    }
+
+    g.setColour (tc);
+    g.setFont (juce::Font (juce::FontOptions (12.0f)));
+    g.drawFittedText (text, textArea, juce::Justification::centredLeft, 1);
+
+    if (shortcutKeyText.isNotEmpty())
+    {
+        g.setColour (textDim);
+        g.setFont (juce::Font (juce::FontOptions (10.5f)));
+        g.drawFittedText (shortcutKeyText, textArea, juce::Justification::centredRight, 1);
+    }
+
+    if (hasSubMenu)
+    {
+        const float ax = (float) area.getRight() - 12.0f;
+        const float cy = (float) area.getCentreY();
+        juce::Path p;
+        p.startNewSubPath (ax, cy - 3.5f);
+        p.lineTo (ax + 4.0f, cy);
+        p.lineTo (ax, cy + 3.5f);
+        g.setColour (textDim);
+        g.strokePath (p, juce::PathStrokeType (1.5f));
+    }
+}
+
+void GoaLAF::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height,
+                            bool isScrollbarVertical, int thumbStartPosition, int thumbSize,
+                            bool isMouseOver, bool isMouseDown)
+{
+    juce::ignoreUnused (isScrollbarVertical);
+    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height);
+    g.setColour (bgInset.withAlpha (0.5f));
+    g.fillRoundedRectangle (r, 2.0f);
+
+    auto thumb = isScrollbarVertical
+        ? juce::Rectangle<float> ((float) x + 1.0f, (float) thumbStartPosition, (float) width - 2.0f, (float) thumbSize)
+        : juce::Rectangle<float> ((float) thumbStartPosition, (float) y + 1.0f, (float) thumbSize, (float) height - 2.0f);
+
+    auto col = isMouseDown ? accent : (isMouseOver ? border.brighter (0.3f) : border);
+    g.setColour (col);
+    g.fillRoundedRectangle (thumb.reduced (0.5f), 2.5f);
 }
 
 //==============================================================================
@@ -2846,7 +3286,9 @@ void AiOverlay::showError (const juce::String& msg)
 //==============================================================================
 // Cloud settings persistence: engine choice + credential live in
 // %APPDATA%\GoaSynth\ai.txt (per-user). The file stores the engine index and
-// the credential on one line; a missing file means LOCAL + no key.
+// the credential on one line; a missing file means LOCAL + no key. The
+// credential is encrypted with the OS user store where there is one (see
+// SecretStore.h); an older plain-text file still loads.
 //==============================================================================
 juce::File cloudSettingsFile()
 {
@@ -2863,7 +3305,7 @@ void AiOverlay::loadCloudSettings()
     if (lines.size() >= 1)
         cloudEngine = juce::jlimit (0, 3, lines[0].trim().getIntValue());
     if (lines.size() >= 2)
-        keyEditor.setText (lines[1].trim());
+        keyEditor.setText (goa::secret::unprotect (lines[1].trim()));
     if (lines.size() >= 3)
         modelIdx = juce::jlimit (0, 15, lines[2].trim().getIntValue());
 }
@@ -2873,7 +3315,7 @@ void AiOverlay::saveCloudSettings()
     auto f = cloudSettingsFile();
     f.getParentDirectory().createDirectory();
     f.replaceWithText (juce::String (cloudEngine) + "\n"
-                       + keyEditor.getText().trim() + "\n"
+                       + goa::secret::protect (keyEditor.getText().trim()) + "\n"
                        + juce::String (modelIdx) + "\n");
 }
 
@@ -3616,217 +4058,6 @@ juce::Point<float> ModOverlay::targetPointFor (juce::Component* target) const
     if (editor == nullptr || target == nullptr)
         return {};
     return editor->getLocalPoint (target, target->getLocalBounds().getCentre()).toFloat();
-}
-
-//==============================================================================
-// Activation screen: shown in place of the synth UI while unlicensed.
-LicenseOverlay::LicenseOverlay()
-{
-    setInterceptsMouseClicks (true, true);
-    setAlwaysOnTop (true);
-    dismissible = false;
-
-    // Trial "peek" close: invisible in forced mode (expired / no trial).
-    closeBtn.onClick = [this] { setVisible (false); };
-    addAndMakeVisible (closeBtn);
-    closeBtn.setVisible (false);
-
-    setHeadline (false);   // default: never activated; showLicenseOverlay() adds "TRIAL EXPIRED"
-    head.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
-    head.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (head);
-
-    machineLabel.setText ("YOUR MACHINE ID \u2014 send this to the seller to receive your serial",
-                          juce::dontSendNotification);
-    machineLabel.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
-    machineLabel.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (machineLabel);
-
-    machineId.setFont (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)));
-    machineId.setText (goa::License::machineId(), juce::dontSendNotification);
-    machineId.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (machineId);
-
-    copyBtn.onClick = [this]
-    {
-        juce::SystemClipboard::copyTextToClipboard (goa::License::machineId());
-        copyBtn.setButtonText ("COPIED");
-    };
-    addAndMakeVisible (copyBtn);
-
-    serial.setTextToShowWhenEmpty ("paste your serial key", textDim);
-    serial.setFont (juce::Font (juce::FontOptions (13.0f)));
-    serial.setIndents (10, 7);
-    serial.onReturnKey = [this] { activateBtn.triggerClick(); };
-    addAndMakeVisible (serial);
-
-    activateBtn.onClick = [this]
-    {
-        juce::String err;
-        if (goa::License::activate (serial.getText(), err))
-        {
-            error.setText ("", juce::dontSendNotification);
-            if (onActivated != nullptr)
-                onActivated();
-        }
-        else
-        {
-            error.setText (err.toUpperCase(), juce::dontSendNotification);
-        }
-    };
-    addAndMakeVisible (activateBtn);
-
-    // .goalicense import: pick the file, then run it through the normal
-    // activation path (the file is just a courier for the signed serial).
-    chooseFileBtn.onClick = [this]
-    {
-        if (fileChooser != nullptr)
-            return;
-
-        auto chooser = std::make_shared<juce::FileChooser> ("Open license file",
-                                                            juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
-                                                            "*." + juce::String (goa::License::fileExtension));
-        fileChooser = chooser;
-
-        juce::Component::SafePointer<LicenseOverlay> safeThis { this };
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [safeThis, chooser] (const juce::FileChooser& fc)
-        {
-            if (safeThis == nullptr)
-                return;
-            safeThis->fileChooser = nullptr;
-            safeThis->importLicenseFile (fc.getResult());
-        });
-    };
-    addAndMakeVisible (chooseFileBtn);
-
-    fileNote.setFont (juce::Font (juce::FontOptions (10.0f)));
-    fileNote.setJustificationType (juce::Justification::centred);
-    fileNote.setColour (juce::Label::textColourId, textDim);
-    addAndMakeVisible (fileNote);
-
-    error.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-    error.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (error);
-
-    hint.setText ("ONE SERIAL = ONE COMPUTER \u2014 or IMPORT the .goalicense file the seller sent you",
-                  juce::dontSendNotification);
-    hint.setFont (juce::Font (juce::FontOptions (9.0f)));
-    hint.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (hint);
-}
-
-void LicenseOverlay::setHeadline (bool trialExpired)
-{
-    head.setText (juce::String ("GOASYNTH \u2014 ")
-                      + (trialExpired ? "TRIAL EXPIRED \u2014 " : "") + "ACTIVATION REQUIRED",
-                  juce::dontSendNotification);
-}
-
-void LicenseOverlay::paint (juce::Graphics& g)
-{
-    g.setColour (bgDark.withAlpha (0.96f));
-    g.fillAll();
-
-    auto card = cardBounds().toFloat();
-    g.setColour (bgPanel);
-    g.fillRoundedRectangle (card, 6.0f);
-    g.setColour (border);
-    g.drawRoundedRectangle (card.reduced (0.5f), 6.0f, 1.0f);
-    g.setGradientFill (uvGradient ({ card.getX() + 10.0f, card.getY(),
-                                     card.getWidth() - 20.0f, 2.0f }));
-    g.fillRect (card.getX() + 10.0f, card.getY(), card.getWidth() - 20.0f, 2.0f);
-}
-
-void LicenseOverlay::resized()
-{
-    // Peek-mode × sits in the window's top-right corner, clear of the card.
-    closeBtn.setBounds (getLocalBounds().removeFromTop (28).removeFromRight (34).reduced (5));
-
-    auto card = cardBounds();
-    card.reduce (18, 12);
-    head.setBounds (card.removeFromTop (28));
-    machineLabel.setBounds (card.removeFromTop (16));
-
-    auto idRow = card.removeFromTop (32);
-    copyBtn.setBounds (idRow.removeFromRight (74).reduced (5, 5));
-    machineId.setBounds (idRow);
-    card.removeFromTop (10);
-
-    serial.setBounds (card.removeFromTop (32));
-    card.removeFromTop (6);
-
-    // Activation pair, centred: primary action + the file import beside it.
-    auto btnRow = card.removeFromTop (30);
-    auto pair = btnRow.withSizeKeepingCentre (250, 30);
-    activateBtn.setBounds (pair.removeFromLeft (150).reduced (0, 2));
-    pair.removeFromLeft (8);
-    chooseFileBtn.setBounds (pair.removeFromLeft (92).reduced (6, 5));
-    card.removeFromTop (5);
-
-    fileNote.setBounds (card.removeFromTop (30));
-    error.setBounds (card.removeFromTop (30));
-    card.removeFromTop (2);
-    hint.setBounds (card);
-}
-
-juce::Rectangle<int> LicenseOverlay::cardBounds() const
-{
-    return getLocalBounds().withSizeKeepingCentre (560, 292);
-}
-
-void LicenseOverlay::importLicenseFile (const juce::File& f)
-{
-    juce::String err;
-    if (goa::License::activateFile (f, err))
-    {
-        error.setText ("", juce::dontSendNotification);
-        if (onActivated != nullptr)
-            onActivated();
-        return;
-    }
-
-    // Show why it failed; when the file at least looks like a GoaSynth
-    // license, also surface its note/issued lines for context.
-    fileNote.setText ({}, juce::dontSendNotification);
-
-    if (f.existsAsFile())
-    {
-        juce::StringArray kept;
-        for (const auto& line : juce::StringArray::fromLines (f.loadFileAsString()))
-        {
-            const juce::String t = line.trim();
-            if (t.startsWithIgnoreCase ("note:") || t.startsWithIgnoreCase ("issued:"))
-                kept.add (t);
-        }
-        if (! kept.isEmpty())
-            fileNote.setText (kept.joinIntoString ("   "), juce::dontSendNotification);
-    }
-
-    error.setText (err.toUpperCase(), juce::dontSendNotification);
-}
-
-void LicenseOverlay::retint()
-{
-    head.setColour (juce::Label::textColourId, accent);
-    machineLabel.setColour (juce::Label::textColourId, textDim);
-    machineId.setColour (juce::Label::textColourId, textBright);
-    serial.setColour (juce::TextEditor::backgroundColourId, bgInset);
-    serial.setColour (juce::TextEditor::outlineColourId, border);
-    serial.setColour (juce::TextEditor::focusedOutlineColourId, accent);
-    serial.setColour (juce::TextEditor::textColourId, textBright);
-    serial.setColour (juce::TextEditor::highlightColourId, accent.withAlpha (0.35f));
-    activateBtn.setColour (juce::TextButton::buttonColourId, bgPanelLo);
-    activateBtn.setColour (juce::TextButton::textColourOffId, accent);
-    chooseFileBtn.setColour (juce::TextButton::buttonColourId, bgPanelLo);
-    chooseFileBtn.setColour (juce::TextButton::textColourOffId, textDim);
-    fileNote.setColour (juce::Label::textColourId, textDim);
-    closeBtn.setColour (juce::TextButton::buttonColourId, bgPanelLo);
-    closeBtn.setColour (juce::TextButton::textColourOffId, textDim);
-    copyBtn.setColour (juce::TextButton::buttonColourId, bgPanelLo);
-    copyBtn.setColour (juce::TextButton::textColourOffId, textDim);
-    error.setColour (juce::Label::textColourId, juce::Colour (0xffe05a6a));
-    hint.setColour (juce::Label::textColourId, textDim);
 }
 
 //==============================================================================
@@ -4815,14 +5046,7 @@ GoaSynthAudioProcessorEditor::GoaSynthAudioProcessorEditor (GoaSynthAudioProcess
             {
                 if (aboutOverlay == nullptr)
                     return;
-                // Rebuilt on every open so a mid-session activation is reflected.
-            // (AboutOverlay is rebuilt-with-state here rather than cached.)
-                aboutOverlay->stateLine.setText (
-                    proc.licensedFlag.load() ? juce::String ("LICENSE  ACTIVATED")
-                        : (proc.trial ? juce::String ("LICENSE  TRIAL \u2014 ")
-                                          + goa::License::trialTimeLeft()
-                                      : juce::String ("LICENSE  ACTIVATION REQUIRED")),
-                    juce::dontSendNotification);
+                aboutOverlay->stateLine.setText ("FREE AND OPEN SOURCE \u2014 AGPLv3", juce::dontSendNotification);
                 aboutOverlay->setBounds (getLocalBounds());
                 aboutOverlay->toFront (true);
                 aboutOverlay->setVisible (true);
@@ -4844,7 +5068,7 @@ GoaSynthAudioProcessorEditor::GoaSynthAudioProcessorEditor (GoaSynthAudioProcess
             {
                 // The site's release-notes section. No embedded browser in the
                 // plugin: hand the URL to the system's default browser.
-                juce::URL ("https://y4m4.github.io/GoaSynth/#whats-new")
+                juce::URL ("https://dakagoa.github.io/GoaSynth/#whats-new")
                     .launchInDefaultBrowser();
             };
             m.addItem (log);
@@ -4932,22 +5156,6 @@ GoaSynthAudioProcessorEditor::GoaSynthAudioProcessorEditor (GoaSynthAudioProcess
         renameUserPreset (renameSource, n, t);
     };
     addChildComponent (*saveOverlay);
-
-    // Activation screen: covers everything until a valid serial lands.
-    addAndMakeVisible (trialBadge);
-    trialBadge.setTooltip ("Time left in your trial \u2014 click to activate");
-    trialBadge.onClick = [this] { showLicenseOverlay (true); };
-
-    licenseOverlay = std::make_unique<goaui::LicenseOverlay>();
-    licenseOverlay->setVisible (false);
-    licenseOverlay->onActivated = [this]
-    {
-        proc.licensed = true;
-        proc.licensedFlag.store (true, std::memory_order_relaxed);
-        proc.sessionSerial = goa::License::storedSerial();
-        refreshLicenseUi();
-    };
-    addChildComponent (*licenseOverlay);
 
     masterCtl = std::make_unique<goaui::Ctl> (apvts, param::masterGain, "MASTER");
     masterCtl->liveEngine = &proc.synth;
@@ -5044,7 +5252,6 @@ GoaSynthAudioProcessorEditor::GoaSynthAudioProcessorEditor (GoaSynthAudioProcess
     loadThemePref();  // restore the saved skin BEFORE the first paint/retint pass
     applyTheme();
     rebuildBackdrop();
-    refreshLicenseUi();
     startTimerHz (30);
 
     // Interface zoom: apply the saved preference (editor is fully built here).
@@ -5052,66 +5259,7 @@ GoaSynthAudioProcessorEditor::GoaSynthAudioProcessorEditor (GoaSynthAudioProcess
     applyZoom (uiZoom);
 }
 
-// Show the activation screen instead of the synth while unlicensed; on
-// activation (or a licensed session load) reveal the full UI.
-// Show the activation screen. Forced (expired trial / unlicensed) it is the
-// whole UI; as a trial "peek" a × lets the user go back without activating.
-void GoaSynthAudioProcessorEditor::showLicenseOverlay (bool allowClose)
-{
-    licenseOverlay->dismissible = allowClose;
-    licenseOverlay->closeBtn.setVisible (allowClose);
-    licenseOverlay->closeBtn.setEnabled (allowClose);
-
-    // Say why the screen is up: the 24 h trial ran out vs never activated.
-    licenseOverlay->setHeadline (! proc.licensedFlag.load() && ! proc.trial
-                                     && goa::License::trialTimeLeft() == "expired");
-
-    if (licenseOverlay->getBounds() != getLocalBounds())   // e.g. DAW resized while a peek was up
-        licenseOverlay->setBounds (getLocalBounds());
-    licenseOverlay->setVisible (true);
-    licenseOverlay->serial.grabKeyboardFocus();
-}
-
-void GoaSynthAudioProcessorEditor::refreshLicenseUi()
-{
-    const bool licensed = proc.licensedFlag.load();
-
-    if (licensed)
-    {
-        licenseOverlay->setVisible (false);
-        return;
-    }
-
-    if (proc.trial)
-        return;                              // trial running: the synth stays usable
-
-    showLicenseOverlay (false);              // unlicensed + no trial: forced screen
-}
-
-// 24 h trial readout (TRIAL 4 h 12 m / TRIAL EXPIRED / nothing when
-// licensed). Cheap enough for the 30 Hz timer; only rewrites the label when
-// 24 h trial readout in the header. Hidden when licensed or expired; a
-// click opens the activation screen as a dismissible "peek".
-void GoaSynthAudioProcessorEditor::updateTrialBadge()
-{
-    const bool trialRunning = proc.trial && proc.licensedFlag.load();
-
-    trialBadge.setVisible (trialRunning);     // bounds are assigned in resized() either way
-    if (trialRunning)
-        trialBadge.setButtonText ("TRIAL " + goa::License::trialTimeLeft().toUpperCase());
-
-    // After mid-session expiry the trial flags are false but the overlay may
-    // still be down (host without processBlock calls, e.g. rendering before
-    // transport starts): keep the activation screen offered here too.
-    if (! proc.licensedFlag.load() && ! proc.trial
-        && licenseOverlay != nullptr && ! licenseOverlay->isVisible())
-    {
-        showLicenseOverlay (false);
-    }
-}
-
-// A modal overlay covers the synth (the activation screen doesn't count:
-// dropped .goalicense files are exactly what it is for).
+// A modal overlay covers the synth.
 bool GoaSynthAudioProcessorEditor::anyOverlayUp() const
 {
     return (aiOverlay != nullptr && aiOverlay->isVisible())
@@ -5120,9 +5268,8 @@ bool GoaSynthAudioProcessorEditor::anyOverlayUp() const
         || (presetBrowser != nullptr && presetBrowser->isVisible());
 }
 
-// Double-click license import: Windows opens .goalicense files with GoaSynth
-// and delivers the path here as a file drop (EditorHost also routes the DAW's
-// own drags through this).
+// Wavetable import by file drop (EditorHost also routes the DAW's own drags
+// through this).
 bool GoaSynthAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     if (anyOverlayUp())
@@ -5131,10 +5278,6 @@ bool GoaSynthAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArr
     for (const auto& f : files)
     {
         const juce::File file (f);
-        // A .goalicense is only useful while unlicensed; an audio file is a
-        // wavetable import and is welcome in any licensing state.
-        if (file.hasFileExtension (goa::License::fileExtension))
-            return ! proc.licensedFlag.load();
         if (file.hasFileExtension ("wav;aif;aiff;flac"))
             return true;
     }
@@ -5162,17 +5305,6 @@ void GoaSynthAudioProcessorEditor::filesDropped (const juce::StringArray& files,
             return;
         }
 
-        if (! proc.licensedFlag.load()
-            && f.hasFileExtension (goa::License::fileExtension))
-        {
-            // During a trial the overlay is hidden - bring it up as a peek so
-            // success/failure feedback isn't written to an invisible component.
-            if (! licenseOverlay->isVisible())
-                showLicenseOverlay (true);
-
-            licenseOverlay->importLicenseFile (f);   // onActivated -> refreshLicenseUi()
-            return;
-        }
     }
 }
 
@@ -5324,8 +5456,6 @@ void GoaSynthAudioProcessorEditor::applyTheme()
 {
     goaui::setTheme (goaui::activeTheme, this);
 
-    trialBadge.setColour (juce::TextButton::buttonColourId, goaui::bgPanel);
-    trialBadge.setColour (juce::TextButton::textColourOffId, goaui::accentB);
     themeBtn.setColour (juce::TextButton::buttonColourId, goaui::bgPanel);
     themeBtn.setColour (juce::TextButton::textColourOffId, goaui::accentB);
     menuBtn.setColour (juce::TextButton::buttonColourId, goaui::bgPanel);
@@ -5449,7 +5579,6 @@ void GoaSynthAudioProcessorEditor::rebuildBackdrop()
 void GoaSynthAudioProcessorEditor::timerCallback()
 {
     animClock += 1.0 / 30.0;
-    updateTrialBadge();
 
     // Breathing logo glow: slow sine 0..1, ~4 second period.
     logoGoa.breathe = 0.5f + 0.5f * std::sin ((float) animClock * 1.6f);
@@ -5464,15 +5593,6 @@ void GoaSynthAudioProcessorEditor::timerCallback()
     // held but no mouse button is down anywhere, so the mouse-up never comes.
     if (keyboard.held >= 0 && ! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown())
         keyboard.release();
-
-    // Trial expiring mid-session must lock the running UI: without this the
-    // synth window would stay up with silent audio until the next reopen.
-    // processBlock refreshes proc.trial/licensedFlag from the License store
-    // (that check also runs headless), so the flags now track expiry live and
-    // the pendingPoke debounce means the overlay appears within one tick of
-    // the first silent block.
-    if (proc.pendingPoke.exchange (false, std::memory_order_relaxed))
-        refreshLicenseUi();
 
     const float level = proc.uiLevel.load (std::memory_order_relaxed);
     if (backdropSize > 0.0 && swirl1.isValid() && swirl2.isValid())
@@ -5590,7 +5710,10 @@ void GoaSynthAudioProcessorEditor::buildContent (juce::AudioProcessorValueTreeSt
     reso2Ctl  = knob (param::reso2,      "RES B");
     routeCtl  = knob (param::filterRoute, "ROUTE", true);
     vOnCtl    = toggle (param::vowelOn,    "VOWEL");
-    hqCtl     = toggle (param::masterHQ,   "QUALITY");
+    // QUALITY is the master-quality oversampling choice: OFF / 2X / 4X. It sits
+    // in the bottom bar beside PUMP / ANALOG, where a combo fits the narrow
+    // slice better than a knob would (`knob(..., true)` reads as a pill).
+    hqCtl     = knob (param::masterHQ,     "QUALITY", true);
     vMorphCtl = knob (param::vowelMorph, "MORPH");
     vResCtl   = knob (param::vowelRes,   "V-RES");
     vMixCtl   = knob (param::vowelMix,   "V-MIX");
@@ -5633,6 +5756,9 @@ void GoaSynthAudioProcessorEditor::buildContent (juce::AudioProcessorValueTreeSt
     subWaveCtl = knob (param::subWave,   "WAVE", true);
     subOctCtl  = knob (param::subOct,    "OCT");
     subCtl     = knob (param::subLevel,  "LEVEL");
+    // The sub's start-phase pair, matching the OSC A/B panels.
+    subPhaseCtl  = knob (param::subPhase, "PHASE");
+    subPRandCtl  = toggle (param::subPRand, "P.RAND");
     noiseCtl   = knob (param::noiseLevel, "NOISE");
     noiseTypeCtl = knob (param::noiseType, "TYPE", true);   // WHITE / PINK
 
@@ -5697,6 +5823,22 @@ void GoaSynthAudioProcessorEditor::buildContent (juce::AudioProcessorValueTreeSt
     driftCtl     = knob (param::drift,     "DRIFT");
     uniDetCtl    = knob (param::uniDetune, "DET");    // "DETUNE" overran its cell
     uniSpreadCtl = knob (param::uniSpread, "WIDE");   // "WIDTH" exactly filled its cell
+
+    const auto beforeToggle = [this] { pushUndo(); };
+    chorusFrame.bindPower (apvts, param::chorusEnabled,
+                           { chRateCtl.get(), chDepthCtl.get(), chMixCtl.get() }, beforeToggle);
+    phaserFrame.bindPower (apvts, param::phaserEnabled,
+                           { phRateCtl.get(), phDepthCtl.get(), phMixCtl.get() }, beforeToggle);
+    delayFrame.bindPower (apvts, param::delayEnabled,
+                          { dSyncCtl.get(), dTimeCtl.get(), dFbCtl.get(), dMixCtl.get() }, beforeToggle);
+    reverbFrame.bindPower (apvts, param::reverbEnabled,
+                           { rSizeCtl.get(), rDampCtl.get(), rMixCtl.get(), shimCtl.get() }, beforeToggle);
+    ottFrame.bindPower (apvts, param::ottEnabled,
+                        { oDepthCtl.get(), oLowCtl.get(), oMidCtl.get(), oHighCtl.get(), oOutCtl.get() }, beforeToggle);
+    moveFrame.bindPower (apvts, param::movementEnabled,
+                         { duckCtl.get(), driftCtl.get(), uniDetCtl.get(), uniSpreadCtl.get(), det1Ctl.get() }, beforeToggle);
+    macroFrame.bindPower (apvts, param::macroEnabled,
+                          { macroACtl.get(), macroBCtl.get() }, beforeToggle);
 }
 
 void GoaSynthAudioProcessorEditor::applyPreset (int index)
@@ -5883,7 +6025,12 @@ void GoaSynthAudioProcessorEditor::randomisePatch()
         if (id == param::modBank    || id == param::scaleLock)    continue;
         if (id == param::osc1Phase  || id == param::osc2Phase)    continue;
         if (id == param::osc1PRand  || id == param::osc2PRand)    continue;
+        if (id == param::subPhase   || id == param::subPRand)     continue;
         if (id == param::pumpSync)                               continue;
+        bool modulePower = false;
+        for (const auto* powerId : param::modulePowerIds)
+            modulePower = modulePower || id == powerId;
+        if (modulePower)                                         continue;
 
         // Booleans get a coin flip: a uniform draw in 0..1 always lands on the
         // "on" side of the 0.5 threshold, which would switch every switch on.
@@ -6771,11 +6918,29 @@ void GoaSynthAudioProcessorEditor::paint (juce::Graphics& g)
         }
     }
 
-    g.setColour (goaui::bgHeader);
+    // Header bar with sleek brushed gradient and drop shadow
+    juce::ColourGradient headGrad (goaui::bgHeader.brighter (0.04f), 0.0f, 0.0f,
+                                   goaui::bgHeader.darker (0.03f), 0.0f, 56.0f, false);
+    g.setGradientFill (headGrad);
     g.fillRect (0, 0, getWidth(), 56);
+
+    // Bottom bar with subtle depth
+    juce::ColourGradient botGrad (goaui::bgHeader.brighter (0.02f), 0.0f, (float) getHeight() - 110.0f,
+                                  goaui::bgHeader.darker (0.04f), 0.0f, (float) getHeight(), false);
+    g.setGradientFill (botGrad);
     g.fillRect (0, getHeight() - 110, getWidth(), 110);
 
+    // Top hairline highlight
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawHorizontalLine (0, 0.0f, (float) getWidth());
+
     // Goa accent seams on the header / bottom bars.
+    // Ambient LED glow under header seam
+    juce::ColourGradient glowSeam (goaui::accent.withAlpha (0.25f), 0.0f, 54.0f,
+                                   goaui::accent.withAlpha (0.0f), 0.0f, 62.0f, false);
+    g.setGradientFill (glowSeam);
+    g.fillRect (0, 54, getWidth(), 8);
+
     g.setGradientFill (goaui::uvGradient (
         { 0.0f, 51.0f, (float) getWidth(), 2.0f }));
     g.fillRect (0, 54, getWidth(), 2);
@@ -6803,9 +6968,8 @@ void GoaSynthAudioProcessorEditor::resized()
     logoSynth.setBounds (70, 6, 90, 28);
     tagline.setBounds (12, 34, 148, 12);
 
-    // Full-surface overlays must track a live window resize: the license
-    // screen does this inside showLicenseOverlay() itself, and the others
-    // only get bounds at open time. Fixed-size days made this moot.
+    // Full-surface overlays must track a live window resize: they only get
+    // bounds at open time. Fixed-size days made this moot.
     if (aiOverlay != nullptr && aiOverlay->isVisible())
         aiOverlay->setBounds (getLocalBounds());
     if (modOverlay != nullptr && modOverlay->isVisible())
@@ -6820,7 +6984,7 @@ void GoaSynthAudioProcessorEditor::resized()
         presetBrowser->setBounds (getLocalBounds());
 
     // Reserve must fit all buttons (panic 56 + theme 62 + menu 62 + ai 46 +
-    // mod 42 + save 46 + 5x2 spacers = 324) plus the trial badge (100), MASTER
+    // mod 42 + save 46 + 5x2 spacers = 324) plus MASTER
     // (72) and the level meter (84 + 8 gap). MASTER is the rightmost control;
     // the meter sits directly beside it where a level readout belongs.
     auto right = header.removeFromRight (588);
@@ -6834,7 +6998,6 @@ void GoaSynthAudioProcessorEditor::resized()
                                   .reduced (0, 9).withTrimmedBottom (0));
     }
     right.removeFromRight (2);
-    trialBadge.setBounds (right.removeFromRight (100).reduced (2, 12));
     panicBtn.setBounds (right.removeFromRight (56).reduced (4, 16));
     right.removeFromRight (2);
     themeBtn.setBounds (right.removeFromRight (62).reduced (2, 16));
@@ -6910,17 +7073,23 @@ void GoaSynthAudioProcessorEditor::resized()
         // this narrow panel has no room for a fifth knob cell.
         syncCtl->setBounds (inner.removeFromBottom (30));
         inner.removeFromBottom (2);
-        // 2x2 knob grid: output (LEVEL, OCT) on top, character (CHAR, CHORD)
-        // below — the combos need no readout width, so the narrow panel holds
-        // four cells comfortably.
-        auto band = inner.withSizeKeepingCentre (inner.getWidth(), juce::jmin (110, inner.getHeight()));
-        const int kh = band.getHeight() / 2;
+        // 3x2 cell grid: the sub's own controls first — output (LEVEL, OCT),
+        // then the start-phase pair (PHASE, P.RAND) that mirrors OSC A/B — and
+        // the two global combos (CHAR, CHORD) that have nowhere wider to live.
+        // Three rows keep the same cell size as the old 2x2 because the band is
+        // capped rather than stretched: 150px over three rows is ~50px a row
+        // against the ~55px the two-row version got.
+        auto band = inner.withSizeKeepingCentre (inner.getWidth(), juce::jmin (150, inner.getHeight()));
+        const int kh = band.getHeight() / 3;
         const int kw = band.getWidth() / 2;
         auto kr1 = band.removeFromTop (kh);
-        subCtl->setBounds    (kr1.removeFromLeft (kw).reduced (1));
-        subOctCtl->setBounds (kr1.reduced (1));
-        charCtl->setBounds   (band.removeFromLeft (kw).reduced (1));
-        chordCtl->setBounds  (band.reduced (1));
+        subCtl->setBounds      (kr1.removeFromLeft (kw).reduced (1));
+        subOctCtl->setBounds   (kr1.reduced (1));
+        auto kr2 = band.removeFromTop (kh);
+        subPhaseCtl->setBounds (kr2.removeFromLeft (kw).reduced (1));
+        subPRandCtl->setBounds (kr2.reduced (1));
+        charCtl->setBounds     (band.removeFromLeft (kw).reduced (1));
+        chordCtl->setBounds    (band.reduced (1));
     }
 
     // Row-1 seams are all the same explicit gap, removed between panels:
@@ -7222,8 +7391,8 @@ void GoaSynthAudioProcessorEditor::resized()
 
 
 //==============================================================================
-//  About card (MENU → ABOUT): version, license state, machine ID and product
-//  page. Pure display — no interaction beyond COPY and the close button.
+//  About card (MENU → ABOUT): version, licence line and product page.
+//  Pure display — no interaction beyond the close button.
 //==============================================================================
 goaui::AboutOverlay::AboutOverlay()
 {
@@ -7246,30 +7415,10 @@ goaui::AboutOverlay::AboutOverlay()
     stateLine.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (stateLine);
 
-    idLabel.setText ("MACHINE ID", juce::dontSendNotification);
-    idLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
-    idLabel.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (idLabel);
-
-    idValue.setText (goa::License::machineId(), juce::dontSendNotification);
-    idValue.setFont (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)));
-    idValue.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (idValue);
-
-    siteLine.setText ("goasynth \u2014 y4m4.github.io/GoaSynth", juce::dontSendNotification);
+    siteLine.setText ("goasynth \u2014 dakagoa.github.io/GoaSynth", juce::dontSendNotification);
     siteLine.setFont (juce::Font (juce::FontOptions (11.5f)));
     siteLine.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (siteLine);
-
-    copyBtn.setButtonText ("COPY");
-    copyBtn.setTooltip ("Copy the machine id to the clipboard");
-    copyBtn.onClick = [this]
-    {
-        juce::SystemClipboard::copyTextToClipboard (goa::License::machineId());
-        copyBtn.setButtonText ("COPIED");
-        copyBtn.setButtonText ("COPY");
-    };
-    addAndMakeVisible (copyBtn);
 
     closeBtn.onClick = [this] { setVisible (false); };
     addAndMakeVisible (closeBtn);
@@ -7326,10 +7475,6 @@ void goaui::AboutOverlay::resized()
     verLine.setBounds (card.removeFromTop (20));
     stateLine.setBounds (card.removeFromTop (22));
     card.removeFromTop (8);
-    idLabel.setBounds (card.removeFromTop (15));
-    idValue.setBounds (card.removeFromTop (22));
-    copyBtn.setBounds (card.removeFromTop (26).withSizeKeepingCentre (86, 24));
-    card.removeFromTop (6);
     siteLine.setBounds (card);
 }
 
@@ -7338,11 +7483,7 @@ void goaui::AboutOverlay::retint()
     head.setColour (juce::Label::textColourId, accent);
     verLine.setColour (juce::Label::textColourId, textBright);
     stateLine.setColour (juce::Label::textColourId, accentB);
-    idLabel.setColour (juce::Label::textColourId, textDim);
-    idValue.setColour (juce::Label::textColourId, textBright);
     siteLine.setColour (juce::Label::textColourId, textDim);
-    copyBtn.setColour (juce::TextButton::buttonColourId, bgPanelLo);
-    copyBtn.setColour (juce::TextButton::textColourOffId, textDim);
     closeBtn.setColour (juce::TextButton::buttonColourId, bgPanelLo);
     closeBtn.setColour (juce::TextButton::textColourOffId, textDim);
 }
@@ -7531,9 +7672,9 @@ namespace
 {
     // The product site, and the feed it publishes: same origin, one path
     // apart. The result dialogs link here; the fetch reads the feed below.
-    constexpr const char* siteUrl = "https://y4m4.github.io/GoaSynth/";
+    constexpr const char* siteUrl = "https://dakagoa.github.io/GoaSynth/";
     constexpr const char* updateFeedUrl =
-        "https://y4m4.github.io/GoaSynth/version.json";
+        "https://dakagoa.github.io/GoaSynth/version.json";
 
     // Release assets live on GitHub, not on the site: the Release workflow
     // attaches GoaSynth-Setup-<version>.exe to every vX.Y.Z release (the same
@@ -7541,7 +7682,7 @@ namespace
     // builds this prefix + the version into the direct installer URL, so a
     // click downloads the installer instead of a detour through the site.
     constexpr const char* releaseAssetUrl =
-        "https://github.com/Y4m4/GoaSynth/releases/download";
+        "https://github.com/DakaGoa/GoaSynth/releases/download";
 
     class UpdateCheckThread : public juce::Thread
     {
@@ -7622,16 +7763,6 @@ void GoaSynthAudioProcessorEditor::runUpdateCheck()
 {
     if (updateThread != nullptr && updateThread->isThreadRunning())
         return;
-
-    // A result dialog must not try to own the keyboard while the overlay is up
-    // (the activation screen grabs it for the serial field).
-    if (licenseOverlay != nullptr && licenseOverlay->isVisible())
-    {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon,
-            "GOASYNTH",
-            "Close the activation screen first, then check for updates.", this);
-        return;
-    }
 
     updateThread = std::make_unique<UpdateCheckThread> (*this);
     updateThread->startThread();

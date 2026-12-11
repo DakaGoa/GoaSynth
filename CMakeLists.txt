@@ -3,9 +3,9 @@ cmake_minimum_required(VERSION 3.22)
 # Release numbering: every functional change bumps the minor (1.2, 1.3, ...);
 # the major stays 1 until the owner explicitly says otherwise. The major is
 # re-checked at build time (static_assert in PluginEditor.h) and by tests.
-project(GoaSynth VERSION 1.6.0 LANGUAGES C CXX)
+project(GoaSynth VERSION 1.7.0 LANGUAGES C CXX)
 
-enable_testing()   # so `ctest` picks up the RoundTripTest / FulfilTest targets
+enable_testing()   # so `ctest` picks up the RoundTripTest target
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -55,8 +55,8 @@ juce_add_plugin(GoaSynth
 )
 
 target_sources(GoaSynth PRIVATE
-    Source/License.cpp
     Source/PluginProcessor.cpp
+    Source/SecretStore.cpp
     Source/PluginEditor.cpp
     Source/SynthEngine.cpp
     Source/Parameters.cpp
@@ -80,7 +80,6 @@ target_link_libraries(GoaSynth
         juce::juce_audio_utils
         juce::juce_audio_devices
         juce::juce_dsp
-        juce::juce_cryptography
         juce::juce_recommended_config_flags
 )
 
@@ -92,18 +91,17 @@ target_link_libraries(RoundTripTest PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_audio_processors
     juce::juce_dsp
-    juce::juce_cryptography
 )
 target_include_directories(RoundTripTest PRIVATE Source tests)
 target_compile_definitions(RoundTripTest PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=0
-    GOA_TEST_BUILD=1   # use tests/TestMasterKey.h - never the seller's real key
+    GOA_TEST_BUILD=1   # test-only hooks (e.g. the fake play head)
 )
 target_sources(RoundTripTest PRIVATE
-    Source/License.cpp
     Source/PluginProcessor.cpp
+    Source/SecretStore.cpp
     Source/PluginEditor.cpp
     Source/SynthEngine.cpp
     Source/Parameters.cpp
@@ -134,21 +132,20 @@ target_link_libraries(OverlayTest PRIVATE
     juce::juce_audio_processors
     juce::juce_gui_basics
     juce::juce_dsp
-    juce::juce_cryptography
 )
 target_include_directories(OverlayTest PRIVATE Source tests)
 target_compile_definitions(OverlayTest PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=0
-    GOA_TEST_BUILD=1   # use tests/TestMasterKey.h - never the seller's real key
+    GOA_TEST_BUILD=1   # test-only hooks (e.g. the fake play head)
     GOASYNTH_DOCS_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/docs/assets"
     GOASYNTH_VERSION="${PROJECT_VERSION}"
     GOASYNTH_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
 )
 target_sources(OverlayTest PRIVATE
-    Source/License.cpp
     Source/PluginProcessor.cpp
+    Source/SecretStore.cpp
     Source/PluginEditor.cpp
     Source/SynthEngine.cpp
     Source/Parameters.cpp
@@ -169,18 +166,17 @@ target_link_libraries(ClipTest PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_audio_processors
     juce::juce_dsp
-    juce::juce_cryptography
 )
 target_include_directories(ClipTest PRIVATE Source tests)
 target_compile_definitions(ClipTest PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=0
-    GOA_TEST_BUILD=1   # use tests/TestMasterKey.h - never the seller's real key
+    GOA_TEST_BUILD=1   # test-only hooks (e.g. the fake play head)
 )
 target_sources(ClipTest PRIVATE
-    Source/License.cpp
     Source/PluginProcessor.cpp
+    Source/SecretStore.cpp
     Source/PluginEditor.cpp
     Source/SynthEngine.cpp
     Source/Parameters.cpp
@@ -210,81 +206,6 @@ add_test(NAME GAcidBaseFeedCheck
 add_test(NAME GAcidBaseFeedTest
          COMMAND python -m unittest discover -s tests -p test_gacidbase_feed.py
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-
-# Standalone key generator (seller-side console tool)
-juce_add_console_app(GoaSynthKeygen PRODUCT_NAME "GoaSynthKeygen")
-target_sources(GoaSynthKeygen PRIVATE Keygen/GoaSynthKeygen.cpp)
-target_compile_definitions(GoaSynthKeygen PRIVATE
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_MODAL_LOOPS_PERMITTED=0
-)
-target_link_libraries(GoaSynthKeygen PRIVATE
-    juce::juce_core
-    juce::juce_cryptography
-    juce::juce_recommended_config_flags
-)
-target_include_directories(GoaSynthKeygen PRIVATE Source)
-
-# Order fulfilment (seller-side console tool, never shipped): reads the
-# store's order exports, signs a serial per buyer through the same KeygenCore
-# as the keygen, and writes the .goalicense file plus a reply-ready .eml.
-juce_add_console_app(GoaSynthFulfil PRODUCT_NAME "GoaSynthFulfil")
-target_sources(GoaSynthFulfil PRIVATE
-    Fulfil/GoaSynthFulfil.cpp
-    Fulfil/Fulfil.cpp
-)
-target_compile_definitions(GoaSynthFulfil PRIVATE
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_MODAL_LOOPS_PERMITTED=0
-)
-target_link_libraries(GoaSynthFulfil PRIVATE
-    juce::juce_core
-    juce::juce_cryptography
-    juce::juce_recommended_config_flags
-)
-target_include_directories(GoaSynthFulfil PRIVATE Source Keygen Fulfil)
-
-# Headless check of the REAL activation path (no GOA_TEST_BUILD: compiles
-# against the seller's real LicenseKeys.h, so its verdict is the VST3's).
-# Storage goes through the usual env hooks; not a ctest entry on purpose.
-juce_add_console_app(VerifySerial PRODUCT_NAME "VerifySerial")
-target_sources(VerifySerial PRIVATE
-    tools/VerifySerial.cpp
-    Source/License.cpp
-)
-target_compile_definitions(VerifySerial PRIVATE
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_MODAL_LOOPS_PERMITTED=0
-)
-target_link_libraries(VerifySerial PRIVATE
-    juce::juce_core
-    juce::juce_cryptography
-    juce::juce_recommended_config_flags
-)
-target_include_directories(VerifySerial PRIVATE Source tools)
-
-# Fulfilment test: runs the scan against a throwaway keypair redirected with
-# GOASYNTH_KEYGEN_DIR, so the seller's real keys and ledger are never touched.
-add_executable(FulfilTest tests/Fulfil.cpp Fulfil/Fulfil.cpp)
-target_link_libraries(FulfilTest PRIVATE
-    juce::juce_recommended_config_flags
-    juce::juce_core
-    juce::juce_cryptography
-)
-target_include_directories(FulfilTest PRIVATE Source Keygen Fulfil)
-target_compile_definitions(FulfilTest PRIVATE
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_MODAL_LOOPS_PERMITTED=0
-)
-# The CLI and interactive-menu checks drive the real seller binaries, so build
-# them with the test: run-checks only builds the test targets, and without this
-# the tools were missing and every CLI check silently skipped.
-add_dependencies(FulfilTest GoaSynthKeygen GoaSynthFulfil)
-add_test(NAME FulfilTest COMMAND FulfilTest)
 
 # Publish preflight: docs/ IS the website, so nothing seller-side or secret may
 # live there. Plain C++17, no JUCE - it only reads files. Also runnable on its
@@ -326,28 +247,6 @@ target_compile_definitions(DocsCheckTest PRIVATE
     GOA_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 add_test(NAME DocsCheckTest COMMAND DocsCheckTest)
-
-# Double-click helper for .goalicense files (ships to buyers). Shares the
-# plugin's License core so a double-click runs the identical activation path.
-juce_add_gui_app(GoaSynthLicense PRODUCT_NAME "GoaSynthLicense" COMPANY_NAME "GoaSynth"
-    ICON_BIG ${GOA_ICON_BIG}
-    ICON_SMALL ${GOA_ICON_SMALL})
-target_sources(GoaSynthLicense PRIVATE
-    Helper/GoaSynthLicense.cpp
-    Source/License.cpp
-)
-target_compile_definitions(GoaSynthLicense PRIVATE
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_MODAL_LOOPS_PERMITTED=0
-)
-target_link_libraries(GoaSynthLicense PRIVATE
-    juce::juce_core
-    juce::juce_gui_basics
-    juce::juce_cryptography
-    juce::juce_recommended_config_flags
-)
-target_include_directories(GoaSynthLicense PRIVATE Source)
 
 # Buyer-facing installer (Windows): embeds the built VST3 bundle and the
 # standalone exe as RCDATA resources and installs them to the standard VST3

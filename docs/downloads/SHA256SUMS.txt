@@ -1,28 +1,27 @@
-# GoaSynth 1.6.0 - checksums for the published download
+# GoaSynth 1.7.0 - checksums for the published download
 #
-# Built 04 October 2026 at 01:27, from commit fbc9a38.
+# Built 11 December 2026 at 19:26, from commit a513718.
 # Site and install notes: https://dakagoa.github.io/GoaSynth/
 #
 # Check the ZIP before you install it, in the folder you downloaded it to:
 #
-#     Windows (PowerShell)  Get-FileHash .\GoaSynth-1.6.0-win64.zip -Algorithm SHA256
+#     Windows (PowerShell)  Get-FileHash .\GoaSynth-1.7.0-win64.zip -Algorithm SHA256
 #     macOS                 shasum -a 256 -c SHA256SUMS.txt
 #     Linux                 sha256sum -c SHA256SUMS.txt
 #
 # The hash below must match the file you have. If it does not, the download was
 # damaged or replaced on the way to you - do not install it, and tell support.
 #
-f6e639b4f88c440d252fa5d18c87fd782b88344354d67c7f13fa24e4375e7ac9  GoaSynth-1.6.0-win64.zip
+99d146a4f5819d846775c3ce70ed4ab0a36fc8469dd40660e85682addaea3ea5  GoaSynth-1.7.0-win64.zip
 #
-# And the GoaSynth-Setup-1.6.0.exe inside the ZIP should hash to:
+# And the GoaSynth-Setup-1.7.0.exe inside the ZIP should hash to:
 #
-#     5df94f2fa677f5a381884ef6b2ae2a6fc17200fa31c73a0017344314d7b40eba  GoaSynth-Setup-1.6.0.exe  (22,939,648 bytes)
+#     1d94830307a925a93130f6e852220940249d9f87d09432af740a1ec886c2a0f7  GoaSynth-Setup-1.7.0.exe  (22,807,552 bytes)
 #
 # Once it is installed, the standalone GoaSynth.exe on disk (next to the
 # plugin, by default in C:\Program Files\Common Files\VST3) should hash to:
 #
-#     9dd5ef0b272f2492081ac6ac58da43024861e6ed444a01b6c1b040decf4e2ecf  GoaSynth.exe  (8,831,488 bytes)
+#     4ca9df2683ee526a8fa1a940d435a2db0e2ba510962f83d482656d1dc38ca83b  GoaSynth.exe  (8,764,928 bytes)
 #
-# The ZIP is 12.2 MB and holds the Setup installer (which puts
-# the plugin and the standalone app in place), the licence helper that opens
-# .goalicense files, a README.txt and the EULA.
+# The ZIP is 9.6 MB and holds the Setup installer (which puts
+# the plugin and the standalone app in place), a README.txt and the EULA.

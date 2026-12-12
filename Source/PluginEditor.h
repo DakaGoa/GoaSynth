@@ -14,7 +14,7 @@
 // it fall back to the same string CMake currently bakes in — keep the two in
 // sync when bumping.
 #ifndef GOASYNTH_VERSION
- #define GOASYNTH_VERSION "1.7.0"
+ #define GOASYNTH_VERSION "1.7.1"
 #endif
 
 // Version policy: the product line is 1.x until the owner says otherwise, so

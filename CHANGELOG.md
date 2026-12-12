@@ -30,6 +30,8 @@ tests and publishes the GitHub release with the notes from this file.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-12
+
 ### Changed
 - **Check for updates** now reads the update feed from `https://dakagoa.com/version.json`, and the About card and links point at the new site address. Builds up to 1.7.0 keep working: they read the old address, which stays up to date.
 - The release package carries `LICENSE.txt` (the AGPLv3 text) instead of a separate EULA page.

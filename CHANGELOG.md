@@ -30,6 +30,21 @@ tests and publishes the GitHub release with the notes from this file.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-12
+
+### Changed
+- **The arp now plays one step earlier**, on the same beat grid as the trancegate. Songs that use the arp will sound different.
+- **Delay** echoes lose more treble on each repeat, as they were meant to.
+
+### Fixed
+- **UP-DOWN** arp direction now goes up and back down.
+- Large audio buffers no longer drop arp notes or gate steps.
+- A custom tuning (`.scl`) is now saved with the project, and scales that do not repeat at the octave play correctly.
+- Loading a preset no longer keeps drawn wave frames from the previous one.
+- Fewer possible clicks while drawing a wave, moving the EQ or running the arp.
+- Closing the plugin while an AI or update request is running no longer risks a crash.
+- **Uninstall** asks for administrator rights when needed and removes every file. A failed update keeps the old version.
+
 ## [1.7.1] - 2026-12-12
 
 ### Changed

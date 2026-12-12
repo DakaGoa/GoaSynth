@@ -1,6 +1,6 @@
 # GoaSynth — Goa Trance VST3 Synthesizer
 
-**Version 1.7.1.** Numbering: every functional change bumps the minor (1.2 →
+**Version 1.7.2.** Numbering: every functional change bumps the minor (1.2 →
 1.3 → …); the major stays 1 until the owner explicitly says otherwise, and
 changes to the website (its own repository) never change it — only VST changes do.
 The header's **MENU** dropdown carries an About card (version and the free

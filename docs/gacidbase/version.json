@@ -1,13 +1,9 @@
 {
-  "latest": "1.1.1",
+  "latest": "1.1.2",
   "url": "https://dakagoa.com/gacidbase/",
   "notes": [
-    "A Windows installer, G-AcidBase-Setup-1.1.1.exe: it puts the plugin and the standalone app where DAWs look for them - the standard VST3 folder every host scans (Windows asks for administrator permission once) or any custom folder - adds an Add/Remove-Programs entry, installs with no window at all through --silent <folder>, and removes everything again through --uninstall.",
-    "The plugin checks for a new release by itself, once per session, on the first window opening. It stays silent unless a newer version is really available, so an unreachable feed and an up-to-date build say nothing; CHECK FOR UPDATES by hand still always answers, and reopening the window never repeats the automatic request.",
-    "TOOLS → CHANGE LOG opens the full release history on the product site, and the up-to-date dialog links the running version's notes.",
-    "The update dialog's download link now goes straight to the new version's installer instead of the package, and the size it quotes is the installer's.",
-    "The product page's release notes and download section are generated from this changelog and the release's assets, so they name the package, the installer and the published checksums without anyone pasting links by hand."
+    "The product page is now at dakagoa.com/gacidbase/. The update check, the Change Log button, the release-note links and the About card all point there."
   ],
-  "released": "6 October 2026",
+  "released": "12 December 2026",
   "installer_size": "14.7 MB"
 }

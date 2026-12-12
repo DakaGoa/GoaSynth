@@ -173,13 +173,13 @@ juce::String installInto (const juce::File& vst3Dir, bool machineWide)
     if (! binaryDir.createDirectory().wasOk())  return "could not create " + binaryDir.getFullPathName();
     if (! resDir.createDirectory().wasOk())     return "could not create " + resDir.getFullPathName();
 
-    // Refuse to fight a DAW holding the old DLL open.
     const juce::File target = binaryDir.getChildFile ("GoaSynth.vst3");
-    if (target.existsAsFile() && ! target.deleteFile())
-        return "the existing plugin file is locked (close your DAW and retry)";
-
+    // replaceWithData writes beside the file and swaps, so a failed update
+    // leaves the old plugin in place.
     if (! target.replaceWithData (pluginBlob.getData(), pluginBlob.getSize()))
-        return "could not write " + target.getFullPathName();
+        return target.existsAsFile()
+                 ? juce::String ("the existing plugin file is locked (close your DAW and retry)")
+                 : "could not write " + target.getFullPathName();
 
     if (! resDir.getChildFile ("moduleinfo.json")
                 .replaceWithData (moduleInfoBlob.getData(), moduleInfoBlob.getSize()))
@@ -217,46 +217,80 @@ juce::StringArray collectInstalledPaths (juce::String& rememberedDir)
     return paths;
 }
 
+#if JUCE_WINDOWS
+// A running exe cannot delete itself: a hidden cmd retries for up to ten
+// minutes, then removes the custom folder if that left it empty.
+void deleteAfterExit (const juce::File& exe, const juce::File& emptyDir)
+{
+    const auto sys = juce::File::getSpecialLocation (juce::File::windowsSystemDirectory);
+    const juce::String file = quote (exe.getFullPathName());
+    juce::String params = "/c (for /l %i in (1,1,600) do @if exist " + file
+                        + " (del /f /q " + file + " >nul 2>&1 & ping -n 2 127.0.0.1 >nul))";
+    if (emptyDir != juce::File())
+        params << " & rmdir " << quote (emptyDir.getFullPathName());
+
+    ::ShellExecuteW (nullptr, L"open", sys.getChildFile ("cmd.exe").getFullPathName().toWideCharPointer(),
+                     params.toWideCharPointer(), sys.getFullPathName().toWideCharPointer(), SW_HIDE);
+}
+#endif
+
 bool performUninstall (juce::String& report)
 {
     juce::String remembered;
     const juce::StringArray paths = collectInstalledPaths (remembered);
     const juce::File dir = remembered.isNotEmpty() ? juce::File (remembered) : standardVst3Dir();
+    const juce::File self = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+
+    juce::StringArray removed, locked;
+    bool removeSelf = false;
+    for (const auto& p : paths)
+    {
+        const juce::File f (p);
+        if (! f.exists()) continue;
+        if (f == self)                  { removeSelf = true; removed.add (f.getFileName()); }
+        else if (f.deleteRecursively()) removed.add (f.getFileName());
+        else                            locked.add (f.getFileName());
+    }
+
+    report = "Removed: " + (removed.isEmpty() ? juce::String ("nothing was installed")
+                                              : removed.joinIntoString (", "));
+
+    // Keep the Add/Remove Programs entry while anything is left, so the user
+    // can run the uninstall again.
+    if (! locked.isEmpty())
+    {
+        report += "\nLocked (close your DAW, then uninstall again): "
+                  + locked.joinIntoString (", ");
+        return false;
+    }
 
     removeUninstallEntry (true);    // try both hives; one is normally absent
     removeUninstallEntry (false);
     installedMarker().deleteFile();
 
-    juce::StringArray removed, locked;
-    for (const auto& p : paths)
-    {
-        const juce::File f (p);
-        if (! f.exists()) continue;
-        if (f.deleteRecursively()) removed.add (f.getFileName());
-        else                       locked.add (f.getFileName());
-    }
-
     // Remove the install dir too when we emptied it (never the shared VST3 root).
-    if (dir != standardVst3Dir() && dir.exists()
-        && dir.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0)
-        dir.deleteRecursively();
+    const juce::File customDir = dir != standardVst3Dir() ? dir : juce::File();
+   #if JUCE_WINDOWS
+    if (removeSelf)
+    {
+        deleteAfterExit (self, customDir);
+        return true;
+    }
+   #endif
+    if (customDir != juce::File() && customDir.exists()
+        && customDir.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0)
+        customDir.deleteRecursively();
 
-    report = "Removed: " + (removed.isEmpty() ? juce::String ("nothing was installed")
-                                              : removed.joinIntoString (", "));
-    if (! locked.isEmpty())
-        report += "\nLocked (close your DAW, then run the installer again): "
-                  + locked.joinIntoString (", ");
-
-    return locked.isEmpty();
+    return true;
 }
 
 // ---- elevated pass ---------------------------------------------------------------
 
 #if JUCE_WINDOWS
-// Runs the SAME exe elevated with --elevated-child <dir> (UAC prompt), then
+// Runs the SAME exe elevated with the given arguments (UAC prompt), then
 // waits for it and checks its exit code. The child leaves a human-readable
 // result in a temp file for the error message.
-bool runElevatedChild (const juce::File& vst3Dir)
+bool runElevated (const juce::String& params)
 {
     const juce::File self   = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
     const juce::File report = elevationReportFile();
@@ -266,7 +300,6 @@ bool runElevatedChild (const juce::File& vst3Dir)
     sei.cbSize = sizeof (sei);
     sei.lpVerb = L"runas";                       // what triggers the UAC prompt
     sei.lpFile = self.getFullPathName().toWideCharPointer();
-    const juce::String params = "--elevated-child " + quote (vst3Dir.getFullPathName());
     sei.lpParameters = params.toWideCharPointer();
     sei.nShow = SW_SHOWNORMAL;
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -286,6 +319,11 @@ bool runElevatedChild (const juce::File& vst3Dir)
     ::CloseHandle (sei.hProcess);
     return code == 0;
 }
+
+bool runElevatedChild (const juce::File& vst3Dir)
+{
+    return runElevated ("--elevated-child " + quote (vst3Dir.getFullPathName()));
+}
 #endif
 
 juce::String elevatedChildError()
@@ -294,6 +332,29 @@ juce::String elevatedChildError()
     return summary.startsWith ("ERROR:")
              ? summary.fromFirstOccurrenceOf ("ERROR:", false, false).trim()
              : juce::String ("the administrator install did not finish");
+}
+
+// Uninstall, asking for administrator rights first when the folder needs them.
+bool uninstall (juce::String& report)
+{
+   #if JUCE_WINDOWS
+    juce::String remembered;
+    collectInstalledPaths (remembered);
+    const juce::File dir = remembered.isNotEmpty() ? juce::File (remembered) : standardVst3Dir();
+
+    if (dir.exists() && planFor (dir).needsElevation)
+    {
+        const bool ok = runElevated ("--elevated-uninstall");
+        report = elevationReportFile().loadFileAsString()
+                     .fromFirstOccurrenceOf ("ERROR: ", false, false);
+        if (ok)
+            report = elevationReportFile().loadFileAsString();
+        else if (report.isEmpty())
+            report = "Administrator rights are needed to remove GoaSynth.";
+        return ok;
+    }
+   #endif
+    return performUninstall (report);
 }
 
 juce::File parseDirArgument (const juce::String& args, const juce::String& flag)
@@ -486,7 +547,7 @@ struct SetupPanel : juce::Component
             juce::Thread::launch ([this]
             {
                 juce::String report;
-                const bool ok = performUninstall (report);
+                const bool ok = uninstall (report);
 
                 juce::MessageManager::callAsync ([this, ok, report]
                 {
@@ -631,7 +692,15 @@ public:
         if (args.containsIgnoreCase ("--uninstall"))
         {
             juce::String report;
+            const bool ok = uninstall (report);
+            std::exit (ok ? 0 : 1);
+        }
+
+        if (args.containsIgnoreCase ("--elevated-uninstall"))
+        {
+            juce::String report;
             const bool ok = performUninstall (report);
+            elevationReportFile().replaceWithText (ok ? report : "ERROR: " + report);
             std::exit (ok ? 0 : 1);
         }
 

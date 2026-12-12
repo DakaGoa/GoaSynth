@@ -92,17 +92,21 @@ public:
     static constexpr int mipCount  = 9;            // 2048, 1024, ... 4
     static constexpr int frameCount = UserWave::numFrames;
 
-    void rebuild (const UserWave& wave, juce::uint64 frameMask);   // audio thread
+    void rebuild (const UserWave& wave, juce::uint64 frameMask);   // never the audio thread
     int numMips() const noexcept { return mipCount; }
-    const float* mip (int n) const noexcept { return mips[(size_t) n].data(); }
+    const float* mip (int n) const noexcept { return front()[(size_t) n].data(); }
     const float* mipFrame (int mip, int frame) const noexcept
     {
-        return mips[(size_t) (mip * frameCount + frame)].data();
+        return front()[(size_t) (mip * frameCount + frame)].data();
     }
 
 private:
-    // index = mip * frameCount + frame
-    std::array<std::vector<float>, mipCount * frameCount> mips;
+    // index = mip * frameCount + frame. Two copies: rebuild() fills the hidden
+    // one and flips, so a playing voice never reads a half-built table.
+    using Tables = std::array<std::vector<float>, mipCount * frameCount>;
+    std::array<Tables, 2> mips;
+    std::atomic<int> active { 0 };
+    const Tables& front() const noexcept { return mips[(size_t) active.load (std::memory_order_acquire)]; }
 };
 
 inline float ld (const std::atomic<float>* a) noexcept

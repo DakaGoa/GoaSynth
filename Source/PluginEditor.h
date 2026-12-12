@@ -989,7 +989,7 @@ public:
                            const juce::String& linkUrl,    // empty = no download row
                            const juce::String& changelogUrl = {},   // empty = no change-log row
                            const juce::String& linkLabel = {});     // row text if the URL is too long to show
-    std::unique_ptr<juce::Thread> updateThread;   // owned; joined in the destructor
+    bool updateInFlight = false;                  // message thread only
     juce::String updateThreadVersion;             // latest version the thread read
     juce::StringArray updateNotes;                // "What's new" lines from the feed
     juce::String updateThreadDate;                // release date of that version, display-ready

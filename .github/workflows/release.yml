@@ -110,7 +110,7 @@ jobs:
           {
             echo "Published: $URL"
             echo
-            echo "Assets: GoaSynth-${version}-win64.zip (installer + EULA),"
+            echo "Assets: GoaSynth-${version}-win64.zip (installer + licence),"
             echo "GoaSynth-Setup-${version}.exe (direct download) + its .sha256, SHA256SUMS.txt (hashes for all of it)"
           } >> "$GITHUB_STEP_SUMMARY"
 

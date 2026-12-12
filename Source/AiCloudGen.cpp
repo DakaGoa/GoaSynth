@@ -365,13 +365,14 @@ AiCloudGen::Response postJson (const juce::String& url, const juce::String& auth
     u = u.withPOSTData (body);
 
     juce::WebInputStream stream (u, false);
+    const CancellableRequest guard (stream);
     stream.withCustomRequestCommand ("POST")
           .withExtraHeaders (auth.isEmpty()
               ? juce::String ("Content-Type: application/json\r\nAccept: application/json")
               : auth + "\r\nContent-Type: application/json\r\nAccept: application/json")
           .withConnectionTimeout (timeoutMs);
 
-    if (! stream.connect (nullptr))
+    if (CancellableRequest::stopped() || ! stream.connect (nullptr))
     {
         r.error = "could not reach the AI service (check the key and your network)";
         return r;
@@ -516,6 +517,44 @@ AiCloudGen::Response finishGenerate (const juce::String& reply)
 }
 
 } // namespace
+
+namespace
+{
+juce::CriticalSection requestLock;
+juce::Array<juce::WebInputStream*> activeRequests;
+}
+
+CancellableRequest::CancellableRequest (juce::WebInputStream& s) : stream (s)
+{
+    const juce::ScopedLock sl (requestLock);
+    activeRequests.add (&stream);
+}
+
+CancellableRequest::~CancellableRequest()
+{
+    const juce::ScopedLock sl (requestLock);
+    activeRequests.removeFirstMatchingValue (&stream);
+}
+
+bool CancellableRequest::stopped()
+{
+    auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
+    return job != nullptr && job->shouldExit();
+}
+
+void CancellableRequest::cancelAll()
+{
+    const juce::ScopedLock sl (requestLock);
+    for (auto* s : activeRequests)
+        s->cancel();
+}
+
+NetworkWorkers::~NetworkWorkers()
+{
+    pool.removeAllJobs (true, 0);        // signal running jobs, drop queued ones
+    CancellableRequest::cancelAll();     // unblock the running ones
+    pool.removeAllJobs (true, 30000);    // and wait for them
+}
 
 juce::StringArray AiCloudGen::modelNames (Engine engine)
 {

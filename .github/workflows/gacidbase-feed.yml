@@ -1,0 +1,30 @@
+name: Mirror the G-AcidBase update feed
+
+# G-AcidBase 1.1.1 and older read their update feed from this repository's
+# docs/gacidbase/. The website holds the real one; copy it here daily.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch, check and commit the feed
+        run: |
+          curl -fsSL https://dakagoa.com/gacidbase/version.json -o feed.json
+          jq -e '.latest | test("^[0-9]+(\\.[0-9]+)+$")' feed.json > /dev/null
+          mv feed.json docs/gacidbase/version.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/gacidbase/version.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Legacy G-AcidBase feed: mirror the website"
+            git push origin HEAD:main
+          fi

@@ -13,6 +13,29 @@
 // table — and its reply is parsed defensively: unknown ids, out-of-range
 // numbers and bogus choice names are dropped or clamped before anything
 // touches the synth.
+// Background network work, shared by all plugin instances through
+// juce::SharedResourcePointer (each processor holds one). The last one to go
+// cancels the requests and joins the threads, so none outlives the binary.
+struct NetworkWorkers
+{
+    ~NetworkWorkers();
+    juce::ThreadPool pool { 2 };
+};
+
+// Registers a blocking request so shutdown can cancel it.
+// Connect only if stopped() is false.
+class CancellableRequest
+{
+public:
+    explicit CancellableRequest (juce::WebInputStream&);
+    ~CancellableRequest();
+    static bool stopped();      // the pool is shutting down this job
+    static void cancelAll();
+
+private:
+    juce::WebInputStream& stream;
+};
+
 class AiCloudGen
 {
 public:

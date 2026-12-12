@@ -43,6 +43,10 @@ jobs:
       - name: Run the test suite
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # The release tag runs this too; a broken packager should fail here first.
+      - name: Package (same script the release uses)
+        run: python tools/make-release.py
+
       - name: Name the installer for its version
         run: |
           cp "build/GoaSynthSetup_artefacts/Release/GoaSynth-Setup.exe" "GoaSynth-Setup-${version}.exe"

@@ -47,11 +47,29 @@ GoaSynthAudioProcessor::GoaSynthAudioProcessor()
     BIND (reverbEnabled); BIND (ottEnabled); BIND (movementEnabled); BIND (macroEnabled);
 #undef BIND
 
+    auto raw = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
+    for (int i = 0; i < param::modSlots; ++i)
+        modParams[(size_t) i] = { { raw (param::modSrc (i)), raw (param::modBSrc (i)) },
+                                  { raw (param::modDst (i)), raw (param::modBDst (i)) },
+                                  { raw (param::modAmt (i)), raw (param::modBAmt (i)) },
+                                  raw (param::modCurve (i)), raw (param::modLag (i)) };
+    for (int i = 0; i < 16; ++i)
+    {
+        gateParams[(size_t) i]    = raw (param::gateStep (i));
+        arpStepParams[(size_t) i] = raw (param::arpStep (i));
+        arpVelParams[(size_t) i]  = raw (param::arpVel (i));
+        arpGateParams[(size_t) i] = raw (param::arpGate (i));
+    }
+
     // Restore the microtuning (.scl) from the last session, if any.
     auto savedTuning = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                            .getChildFile ("GoaSynth").getChildFile ("tuning.scl");
     if (savedTuning.existsAsFile())
-        synth.scala.loadFromText (savedTuning.loadFileAsString());
+    {
+        const auto text = savedTuning.loadFileAsString();
+        if (synth.scala.loadFromText (text))
+            scalaText = text;
+    }
 }
 
 juce::AudioProcessor::BusesProperties GoaSynthAudioProcessor::busProps()
@@ -70,6 +88,7 @@ void GoaSynthAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     currentSR = sampleRate;
     synth.setCurrentPlaybackSampleRate (sampleRate);
     pendingArpEvents.clear();
+    pendingArpEvents.reserve (4096);   // no growth on the audio thread
     totalSamplesRendered = 0;
 
     const juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
@@ -149,8 +168,10 @@ bool GoaSynthAudioProcessor::loadScalaFile (const juce::File& sclFile)
 {
     if (! sclFile.existsAsFile())
         return false;
-    if (! synth.scala.loadFromText (sclFile.loadFileAsString()))
+    const auto text = sclFile.loadFileAsString();
+    if (! synth.scala.loadFromText (text))
         return false;
+    scalaText = text;
 
     auto pf = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                   .getChildFile ("GoaSynth").getChildFile ("tuning.scl");
@@ -162,17 +183,13 @@ bool GoaSynthAudioProcessor::loadScalaFile (const juce::File& sclFile)
 void GoaSynthAudioProcessor::clearScala()
 {
     synth.scala.clear();
+    scalaText.clear();
     auto pf = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                   .getChildFile ("GoaSynth").getChildFile ("tuning.scl");
     pf.deleteFile();
 }
 
 //==============================================================================
-// OTT-style multiband compressor. Crossovers: LR4 at 220 Hz and 2 kHz built
-// from cascaded Butterworth IIR sections. Each band runs a fast envelope
-// follower with a fixed -6 dB floor threshold and 6:1 curve; the band gain is
-// interpolated between unity and the computed gain by DEPTH (0 = transparent,
-// 1 = full OTT squeeze). Output stage is a soft trim in dB.
 void GoaSynthAudioProcessor::Ott::prepare (double sampleRate, int maxBlock)
 {
     sr = sampleRate;
@@ -325,6 +342,15 @@ void GoaSynthAudioProcessor::MasterEq::prepare (double sampleRate)
 {
     sr = sampleRate;
     const juce::dsp::ProcessSpec spec { sampleRate, 512, 1 };
+    // Each pair shares one biquad object that process() overwrites in place,
+    // so a moving EQ knob never allocates on the audio thread.
+    using C = juce::dsp::IIR::Coefficients<float>;
+    low.l.coefficients  = C::makeLowShelf (sampleRate, 200.0f, 0.707f, 1.0f);
+    mid.l.coefficients  = C::makePeakFilter (sampleRate, 1000.0f, 0.707f, 1.0f);
+    high.l.coefficients = C::makeHighShelf (sampleRate, 4000.0f, 0.707f, 1.0f);
+    low.r.coefficients  = low.l.coefficients;
+    mid.r.coefficients  = mid.l.coefficients;
+    high.r.coefficients = high.l.coefficients;
     low.l.prepare (spec);  low.r.prepare (spec);
     mid.l.prepare (spec);  mid.r.prepare (spec);
     high.l.prepare (spec); high.r.prepare (spec);
@@ -352,28 +378,22 @@ void GoaSynthAudioProcessor::MasterEq::process (juce::AudioBuffer<float>& buffer
     if (std::abs (lowDb - low.lastDb) > 0.005f)
     {
         low.lastDb = lowDb;
-        const auto c = juce::dsp::IIR::Coefficients<float>::makeLowShelf (
+        *low.l.coefficients = juce::dsp::IIR::ArrayCoefficients<float>::makeLowShelf (
             sr, 200.0f, q, juce::Decibels::decibelsToGain (lowDb));
-        low.l.coefficients = c;
-        low.r.coefficients = c;
     }
     if (std::abs (midDb - mid.lastDb) > 0.005f || std::abs (midHz - mid.lastHz) > 1.0f)
     {
         mid.lastDb = midDb;
         mid.lastHz = midHz;
-        const auto c = juce::dsp::IIR::Coefficients<float>::makePeakFilter (
+        *mid.l.coefficients = juce::dsp::IIR::ArrayCoefficients<float>::makePeakFilter (
             sr, juce::jlimit (60.0f, (float) (sr * 0.45), midHz), q,
             juce::Decibels::decibelsToGain (midDb));
-        mid.l.coefficients = c;
-        mid.r.coefficients = c;
     }
     if (std::abs (highDb - high.lastDb) > 0.005f)
     {
         high.lastDb = highDb;
-        const auto c = juce::dsp::IIR::Coefficients<float>::makeHighShelf (
+        *high.l.coefficients = juce::dsp::IIR::ArrayCoefficients<float>::makeHighShelf (
             sr, 4000.0f, q, juce::Decibels::decibelsToGain (highDb));
-        high.l.coefficients = c;
-        high.r.coefficients = c;
     }
 
     const int n = buffer.getNumSamples();
@@ -400,9 +420,6 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const int numSamples = buffer.getNumSamples();
     if (numSamples <= 0)
         return;
-
-    // Pick up wavetable edits from the UI (lock-free snapshot handoff).
-    synth.commitWaves();
 
     // Fresh MIDI output for this block: only the arp writes into it.
     midiOut.clear();
@@ -487,18 +504,16 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         for (int i = 0; i < param::modSlots; ++i)
         {
             auto& s = synth.mod.slots[(size_t) i];
-            s.src = (int) goa::ld (apvts.getRawParameterValue (
-                bankB ? param::modBSrc (i) : param::modSrc (i)));
-            s.dst = (int) goa::ld (apvts.getRawParameterValue (
-                bankB ? param::modBDst (i) : param::modDst (i)));
-            s.amt = goa::ld (apvts.getRawParameterValue (
-                bankB ? param::modBAmt (i) : param::modAmt (i)));
+            const auto& mp = modParams[(size_t) i];
+            s.src = (int) goa::ld (mp.src[bankB]);
+            s.dst = (int) goa::ld (mp.dst[bankB]);
+            s.amt = goa::ld (mp.amt[bankB]);
             // Mute macro routes, not the saved knob values. This also blocks
             // CC 14/15 and existing curve/lag state from reviving a disabled macro.
             if (! macrosOn && (s.src == 9 || s.src == 10))
                 s.amt = 0.0f;
-            s.curve = (int) goa::ld (apvts.getRawParameterValue (param::modCurve (i)));
-            s.lag = goa::ld (apvts.getRawParameterValue (param::modLag (i)));
+            s.curve = (int) goa::ld (mp.curve);
+            s.lag = goa::ld (mp.lag);
         }
         // Macros ride their own atomics so CC 14/15 and the knobs agree.
         synth.macroA.store (goa::ld (apvts.getRawParameterValue (param::macroA)),
@@ -570,8 +585,19 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 { 0.125, 0.25, 0.25 * 1.5, 0.5, 0.5 * (2.0 / 3.0), 1.0 };
             const double stepBeats = beatsPer[juce::jlimit (0, 5, sync)];
 
-            arpClock.advance (ppq, 1.0, stepBeats, bpm, numSamples, currentSR, nullptr);
-            const int s16 = ((arpClock.step % 16) + 16) % 16;
+            // Step k sounds on boundary k (the grid the trancegate uses), and
+            // every boundary inside the block fires, however long the block is.
+            const double stepSamples = juce::jmax (2.0,
+                stepBeats * (60.0 / (bpm > 0.5 ? bpm : 120.0)) * currentSR);
+            const double pos = ppq / stepBeats;
+            // Half a sample of slack: a boundary on a block edge fires once.
+            for (auto k = (juce::int64) std::ceil (pos - 0.5 / stepSamples); ; ++k)
+            {
+            const auto at = (juce::int64) std::llround (((double) k - pos) * stepSamples);
+            if (at >= numSamples)
+                break;
+            const int at0 = (int) juce::jmax ((juce::int64) 0, at);
+            const int s16 = (int) (((k % 16) + 16) % 16);
 
             // Direction: remap the physical step to the played step index.
             // UP = as programmed; DOWN = reversed; UP-DOWN = ping-pong without
@@ -586,9 +612,9 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 case 1: played = 15 - s16; break;
                 case 2:
                 {
-                    const int span = 31;                     // 16 up + 15 down
-                    const int t = s16 % span;
-                    played = t < 16 ? t : span - t;
+                    // Over the raw step: 16 up, then 14 down (ends not repeated).
+                    const int t = (int) (((k % 30) + 30) % 30);
+                    played = t < 16 ? t : 30 - t;
                     break;
                 }
                 case 3: played = juce::Random::getSystemRandom().nextInt (16); break;
@@ -602,9 +628,8 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             const int strumCount = strum ? arpNotesHeld.size() : 1;
             for (int strumIdx = 0; strumIdx < strumCount; ++strumIdx)
             {
-            const int semi = (int) goa::ld (apvts.getRawParameterValue (
-                param::arpStep (played))) - 1;      // choice 0 = Rest
-            if (semi >= 0 && arpClock.stepStartSample >= 0.0)
+            const int semi = (int) goa::ld (arpStepParams[(size_t) played]) - 1; // choice 0 = Rest
+            if (semi >= 0)
             {
                 const int held = strum ? arpNotesHeld[strumIdx] : arpNotesHeld[0];
                 int note = juce::jlimit (0, 127,
@@ -615,8 +640,8 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 note = tuning::nearestScaleNote (note,
                     (int) goa::ld (apvts.getRawParameterValue (param::arpScale)),
                     (int) goa::ld (apvts.getRawParameterValue (param::arpRoot)));
-                const float velRaw = juce::jlimit (0.05f, 1.0f, goa::ld (
-                    apvts.getRawParameterValue (param::arpVel (s16))));
+                const float velRaw = juce::jlimit (0.05f, 1.0f,
+                    goa::ld (arpVelParams[(size_t) s16]));
                 // Accent: a step whose velocity is pulled to 100% plays at full
                 // level and holds ~22% longer (TB-303-style "accent = more"),
                 // instead of just being another step at 0.95.
@@ -625,11 +650,9 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 // Per-step gate length (5%..100% of the step; the UI drag and
                 // the parameter default give the classic 75% gated feel), with
                 // the accent multiplier on top.
-                const float gateFrac = juce::jlimit (0.05f, 1.0f, goa::ld (
-                    apvts.getRawParameterValue (param::arpGate (s16))))
-                                       * (accented ? 1.22f : 1.0f);
+                const float gateFrac = juce::jlimit (0.05f, 1.0f,
+                    goa::ld (arpGateParams[(size_t) s16])) * (accented ? 1.22f : 1.0f);
                 // Strum stagger: 18 ms between string starts, bottom note last.
-                const int at0 = (int) arpClock.stepStartSample;
                 const int stagger = (strum ? (strumCount - 1 - strumIdx)
                                            * (int) (0.018 * currentSR) : 0);
                 const int len = juce::jmax (2,
@@ -645,6 +668,7 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                     totalSamplesRendered + at0 + stagger + len, true });
             }
             }
+            }
         }
     }
 
@@ -654,10 +678,10 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (! pendingArpEvents.empty())
     {
         const juce::int64 blockEnd = totalSamplesRendered + numSamples;
-        std::vector<PendingArpEvent> remaining;
-        remaining.reserve (pendingArpEvents.size());
-        for (const auto& ev : pendingArpEvents)
+        size_t kept = 0;
+        for (size_t i = 0; i < pendingArpEvents.size(); ++i)
         {
+            const auto ev = pendingArpEvents[i];
             if (ev.when < blockEnd)
             {
                 const int at = (int) juce::jlimit ((juce::int64) 0,
@@ -669,9 +693,10 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 midiOut.addEvent (msg, at);   // keep producesMidi() mirroring
             }
             else
-                remaining.push_back (ev);
+                pendingArpEvents[kept++] = ev;
         }
-        pendingArpEvents.swap (remaining);
+        pendingArpEvents.erase (pendingArpEvents.begin() + (std::ptrdiff_t) kept,
+                                pendingArpEvents.end());
     }
     totalSamplesRendered += numSamples;
 
@@ -718,25 +743,9 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             { 0.125, 0.25, 0.25 * 1.5, 0.5, 0.5 * (2.0 / 3.0), 1.0 };
         const double stepBeats = beatsPer[juce::jlimit (0, 5, sync)];
         const float depth = goa::ld (apvts.getRawParameterValue (param::gateDepth));
-        const int on[16] =
-            {
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (0))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (1))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (2))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (3))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (4))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (5))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (6))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (7))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (8))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (9))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (10))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (11))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (12))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (13))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (14))),
-                (int) goa::ld (apvts.getRawParameterValue (param::gateStep (15)))
-            };
+        int on[16];
+        for (int i = 0; i < 16; ++i)
+            on[i] = (int) goa::ld (gateParams[(size_t) i]);
         bool any = false, all = true;
         for (int i = 0; i < 16; ++i)
         {
@@ -774,7 +783,7 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             {
                 if (boundary >= 0.0 && (double) i >= boundary)
                 {
-                    boundary = -1.0;
+                    boundary += stepSamples;   // long blocks cross several steps
                     s16 = (s16 + 1) % 16;
                     stepPhase = 0.0f;
                 }
@@ -916,7 +925,7 @@ void GoaSynthAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         // Feedback lowpass (one-pole at ~5 kHz): each repeat loses the
         // top octave, like analog BBD delays — stops harsh fizz buildup
         // at high feedback.
-        const float g = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 5000.0 / currentSR);
+        const float g = 1.0f - (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 5000.0 / currentSR);
         // The base delay is bounded, but modulation can multiply it by four.
         // Bound AFTER modulation too: out-of-range reads wrap/corrupt the tap.
         const float delaySamples = juce::jlimit (8.0f, (float) juce::jmax (16, maxDelaySamples - 2),
@@ -1234,6 +1243,13 @@ void GoaSynthAudioProcessor::applyStateXml (const juce::XmlElement& xml)
     synth.userA.beginEdit();
     synth.userB.beginEdit();
 
+    // An oscillator the XML carries waves for starts flat: empty frames are not
+    // saved, and must not keep the previous preset's shapes.
+    for (auto* waveXml : xml.getChildWithTagNameIterator ("userWave"))
+        if (auto* w = wavetable (juce::jlimit (0, 1, waveXml->getIntAttribute ("osc", 0))))
+            for (int f = 0; f < goa::UserWave::numFrames; ++f)
+                w->clearEditFrame (f);
+
     for (auto* waveXml : xml.getChildWithTagNameIterator ("userWave"))
     {
         const int osc = waveXml->getIntAttribute ("osc", 0);
@@ -1277,6 +1293,8 @@ void GoaSynthAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         // Skin choice rides along with the session state (not in presets).
         xml->setAttribute ("uiTheme", (int) goaui::activeTheme);
+        // The tuning too (empty = 12-TET), so the song reopens in tune.
+        xml->setAttribute ("scl", scalaText);
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -1289,6 +1307,19 @@ void GoaSynthAudioProcessor::setStateInformation (const void* data, int sizeInBy
             xml->getIntAttribute ("uiTheme", (int) goaui::themeUv));
 
         applyStateXml (*xml);
+
+        // Projects saved before this attribute keep the machine-wide tuning.
+        if (xml->hasAttribute ("scl"))
+        {
+            const auto text = xml->getStringAttribute ("scl");
+            if (text.isNotEmpty() && synth.scala.loadFromText (text))
+                scalaText = text;
+            else
+            {
+                synth.scala.clear();
+                scalaText.clear();
+            }
+        }
     }
 }
 

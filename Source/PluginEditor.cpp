@@ -3236,7 +3236,7 @@ void AiOverlay::runTestKey()
     result.setText ("", juce::dontSendNotification);
 
     juce::Component::SafePointer<AiOverlay> safe (this);
-    juce::Thread::launch ([safe, eng, cred, model]()
+    juce::SharedResourcePointer<NetworkWorkers>()->pool.addJob ([safe, eng, cred, model]()
     {
         auto res = AiCloudGen::testConnection (eng, cred, model);
         juce::MessageManager::callAsync ([safe, res]()
@@ -5486,12 +5486,6 @@ void GoaSynthAudioProcessorEditor::applyTheme()
 
 GoaSynthAudioProcessorEditor::~GoaSynthAudioProcessorEditor()
 {
-    // An in-flight update-check thread must be shut down before its callbacks
-    // can touch dead members; stopThread joins it (safe to call when it never
-    // ran).
-    if (updateThread != nullptr)
-        updateThread->stopThread (4000);
-
     saveSizePref();   // remember the window size for the next session
     stopTimer();
 
@@ -6817,7 +6811,7 @@ void GoaSynthAudioProcessorEditor::applyAiPatch (const juce::String& brief, int 
     juce::Component::SafePointer<GoaSynthAudioProcessorEditor> safe (this);
     juce::Component::SafePointer<goaui::AiOverlay> safeOverlay (aiOverlay.get());
 
-    juce::Thread::launch ([safe, safeOverlay, brief, variation, eng, credential, model]()
+    proc.network->pool.addJob ([safe, safeOverlay, brief, variation, eng, credential, model]()
     {
         auto res = AiCloudGen::generate (brief, eng, credential, variation, model);
 
@@ -7684,88 +7678,68 @@ namespace
     constexpr const char* releaseAssetUrl =
         "https://github.com/DakaGoa/GoaSynth/releases/download";
 
-    class UpdateCheckThread : public juce::Thread
-    {
-    public:
-        explicit UpdateCheckThread (GoaSynthAudioProcessorEditor& owner_)
-            : juce::Thread ("goasynth update check"), owner (owner_) {}
-
-        void run() override
-        {
-            // Every path through here — success or failure — must end in the
-            // message-thread callback below: the original version returned
-            // silently on any fetch failure, which is exactly the "Check for
-            // updates does nothing" report. A quiet failure is
-            // indistinguishable from a dead menu item.
-            // A SafePointer keeps the callback harmless if the editor died
-            // while the request ran.
-            juce::Component::SafePointer<GoaSynthAudioProcessorEditor> safeOwner (&owner);
-
-            int statusCode = 0;
-            // A plain GET: this is a read of a static file, and GitHub Pages
-            // answers a bodyless POST with 405. (The original inPostData form
-            // turned every request into a POST, so even a live feed failed.)
-            // inAddress keeps the (empty) parameter list in the URL, i.e. a
-            // bodyless GET — the only other choice, inPostData, sends a body.
-            const auto stream = juce::URL (updateFeedUrl)
-                                    .createInputStream (juce::URL::InputStreamOptions (
-                                                            juce::URL::ParameterHandling::inAddress)
-                                                            .withConnectionTimeoutMs (8000)
-                                                            .withStatusCode (&statusCode));
-
-            if (stream != nullptr && statusCode >= 200 && statusCode < 300)
-            {
-                latest = juce::JSON::parse (stream->readEntireStreamAsString());
-
-                // Only a purely numeric "latest" counts as a real feed; anything
-                // else (error page, CDN challenge, truncated file) is treated as
-                // "cannot check" rather than "up to date".
-                const juce::String latestVer = latest.getProperty ("latest", {}).toString();
-                owner.updateReachable.store (latestVer.isNotEmpty()
-                                                 && latestVer.containsOnly ("0123456789."));
-
-                // Set every result flag BEFORE waking the message thread, so
-                // updateCheckDone() can never read half-published state.
-                owner.updateThreadVersion = latestVer;
-                owner.updateNotes = goaui::latestReleaseNotes (latest);
-                // Release date and installer size ride in the feed too
-                // (tools/make-changelog.py writes them). Reading them here —
-                // even when the feed lacks them, as "" — also clears any
-                // leftovers from a previous check.
-                owner.updateThreadDate = latest.getProperty ("released", {}).toString();
-                owner.updateThreadSize = latest.getProperty ("installer_size", {}).toString();
-                owner.updateOlder.store (owner.updateReachable.load()
-                                             && goaui::compareVersions (goaVersionString(),
-                                                                        latestVer) < 0);
-            }
-            else
-            {
-                owner.updateReachable.store (false);
-                owner.updateNotes.clear();
-                owner.updateThreadDate.clear();
-                owner.updateThreadSize.clear();
-            }
-
-            // Report — always, success or failure.
-            juce::MessageManager::callAsync ([safeOwner]
-            {
-                if (safeOwner != nullptr)
-                    safeOwner->updateCheckDone();
-            });
-        }
-
-        GoaSynthAudioProcessorEditor& owner;
-        juce::var latest;
-    };
 }
 
 void GoaSynthAudioProcessorEditor::runUpdateCheck()
 {
-    if (updateThread != nullptr && updateThread->isThreadRunning())
+    if (updateInFlight)
         return;
+    updateInFlight = true;
 
-    updateThread = std::make_unique<UpdateCheckThread> (*this);
-    updateThread->startThread();
+    // Every path, success or failure, ends in the message-thread callback: a
+    // silent failure is indistinguishable from a dead menu item.
+    juce::Component::SafePointer<GoaSynthAudioProcessorEditor> safeOwner (this);
+    proc.network->pool.addJob ([safeOwner]
+    {
+        juce::var latest;
+        bool fetched = false;
+        {
+            // A bodyless GET: GitHub Pages answers a POST with 405.
+            juce::WebInputStream stream (juce::URL (updateFeedUrl), false);
+            stream.withConnectionTimeout (8000);
+            const CancellableRequest guard (stream);
+            if (! CancellableRequest::stopped() && stream.connect (nullptr))
+            {
+                const int code = stream.getStatusCode();
+                if (code >= 200 && code < 300)
+                {
+                    latest = juce::JSON::parse (stream.readEntireStreamAsString());
+                    fetched = true;
+                }
+            }
+        }
+
+        juce::MessageManager::callAsync ([safeOwner, latest, fetched]
+        {
+            auto* e = safeOwner.getComponent();
+            if (e == nullptr)
+                return;
+            e->updateInFlight = false;
+
+            if (fetched)
+            {
+                // Only a purely numeric "latest" counts as a real feed; an
+                // error page or truncated file is "cannot check".
+                const juce::String latestVer = latest.getProperty ("latest", {}).toString();
+                e->updateReachable.store (latestVer.isNotEmpty()
+                                              && latestVer.containsOnly ("0123456789."));
+                e->updateThreadVersion = latestVer;
+                e->updateNotes = goaui::latestReleaseNotes (latest);
+                e->updateThreadDate = latest.getProperty ("released", {}).toString();
+                e->updateThreadSize = latest.getProperty ("installer_size", {}).toString();
+                e->updateOlder.store (e->updateReachable.load()
+                                          && goaui::compareVersions (goaVersionString(), latestVer) < 0);
+            }
+            else
+            {
+                e->updateReachable.store (false);
+                e->updateNotes.clear();
+                e->updateThreadDate.clear();
+                e->updateThreadSize.clear();
+            }
+            e->updateCheckDone();
+        });
+    });
 }
 
 void GoaSynthAudioProcessorEditor::updateCheckDone()

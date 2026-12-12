@@ -2282,8 +2282,8 @@ int main()
         // The fake transport must actually have been consulted (hook sanity).
         if (fake.calls == 0)
             std::printf ("arp19: test play head was never consulted\n"), ++fails;
-        // 40 blocks = 0.853 quarters; a programmed step fires at its ENDING
-        // boundary: idx1 at ppq 0.50, idx2 at 0.75 (idx4's 1.25 is out of
+        // 40 blocks = 0.853 quarters; step k fires on boundary k:
+        // idx1 at ppq 0.25, idx2 at 0.50 (idx4's 1.25 is out of
         // range) - so two note-ons must have been produced.
         if (noteOns < 2)
             std::printf ("arp19: fake-host run produced %d note-ons (calls=%d)\n",
@@ -2311,7 +2311,7 @@ int main()
             chord.addEvent (juce::MidiMessage::noteOn (1, 67, 0.9f), 0);
             held = chord;
         }
-        fake.ppq = 0.745;    // the 0.75 boundary (step idx 2, +4) lands block ~1
+        fake.ppq = 0.495;    // the 0.50 boundary (step idx 2, +4) lands block ~1
 
         int strumOns = 0;
         int firstOnAt = -1, lastOnAt = -1;
@@ -2849,6 +2849,114 @@ int main()
             if (knob < 1.0e-4)
                 std::printf ("sub: PHASE knob had no effect\n"), ++fails;
         }
+    }
+
+    // ========================================================================
+    phase ("audit regressions: arp grid, tuning period, project tuning, waves");
+    {
+        // Arp: step 0 sounds on the first boundary, a long block keeps every
+        // step, and UP-DOWN comes back down.
+        auto arpNotes = [] (int dir, int blockSize, int& firstAt)
+        {
+            GoaSynthAudioProcessor a;
+            FakePlayHead head;
+            a.testPlayHead = &head;
+            a.prepareToPlay (48000.0, blockSize);
+            auto set = [&a] (const juce::String& id, float v)
+            { a.apvts.getRawParameterValue (id)->store (v); };
+            set (param::arpSync, 1.0f);            // 1/16 = 6000 samples at 120 bpm
+            set (param::arpOct, 1.0f);
+            set (param::arpScale, 0.0f);
+            set (param::arpDir, (float) dir);
+            for (int i = 0; i < 16; ++i)
+                set (param::arpStep (i), (float) (i + 1));    // +i semitones
+
+            std::vector<int> notes;
+            firstAt = -1;
+            for (int done = 0; done < 32 * 6000; done += blockSize)
+            {
+                juce::AudioBuffer<float> buf (2, blockSize);
+                juce::MidiBuffer m;
+                m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0);
+                a.processBlock (buf, m);
+                for (const auto meta : m)
+                    if (meta.getMessage().isNoteOn() && done + meta.samplePosition < 32 * 6000)
+                    {
+                        if (firstAt < 0) firstAt = done + meta.samplePosition;
+                        notes.push_back (meta.getMessage().getNoteNumber() - 48);
+                    }
+                head.ppq += blockSize / 24000.0;
+            }
+            a.testPlayHead = nullptr;
+            return notes;
+        };
+
+        int first = -1, firstBig = -1;
+        const auto small = arpNotes (2, 512, first);
+        const auto big   = arpNotes (2, 16384, firstBig);   // spans 2-3 steps
+        if (first != 0 || firstBig != 0)
+            std::printf ("audit: arp step 0 at %d / %d, want 0\n", first, firstBig), ++fails;
+        if (small.size() != 32 || big != small)
+            std::printf ("audit: arp notes %d (512) vs %d (16384), want 32 and equal\n",
+                         (int) small.size(), (int) big.size()), ++fails;
+        if (small.size() == 32 && (small[15] != 15 || small[16] != 14 || small[29] != 1 || small[30] != 0))
+            std::printf ("audit: UP-DOWN does not ping-pong\n"), ++fails;
+
+        // A scale that repeats at the twelfth keeps that period.
+        juce::String desc;
+        std::vector<double> deg;
+        tuning::parseScl ("tritave\n2\n700.0\n3/1\n", desc, deg);
+        const double lo = tuning::freqForNote (deg, 60), hi = tuning::freqForNote (deg, 62);
+        if (std::abs (hi / lo - 3.0) > 1.0e-6)
+            std::printf ("audit: non-octave period ignored (ratio %.4f)\n", hi / lo), ++fails;
+
+        // The project carries its tuning, and drawn frames do not leak.
+        GoaSynthAudioProcessor saved, loaded;
+        juce::MemoryBlock state;
+        saved.getStateInformation (state);                 // 12-TET, saw in frame 0
+        loaded.synth.scala.loadFromText ("x\n2\n100.0\n2/1\n");
+        std::array<float, goa::UserWave::size> ones;
+        ones.fill (1.0f);
+        loaded.wavetable (0)->beginEdit();
+        loaded.wavetable (0)->setFrame (3, ones.data(), goa::UserWave::size);
+        loaded.commitWaves();
+        loaded.setStateInformation (state.getData(), (int) state.getSize());
+        if (loaded.synth.scala.isLoaded())
+            std::printf ("audit: a 12-TET project kept the previous tuning\n"), ++fails;
+        std::array<float, goa::UserWave::size> frame;
+        loaded.wavetable (0)->getFrame (3, frame.data(), goa::UserWave::size);
+        if (std::abs (frame[10]) > 1.0e-6f)
+            std::printf ("audit: a drawn frame leaked into the loaded state\n"), ++fails;
+
+        // And a tuned project reopens tuned (multi-line .scl through the XML).
+        const auto scl = juce::File::createTempFile (".scl");
+        scl.replaceWithText ("x\n2\n100.0\n2/1\n");
+        const auto machineWide = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                                     .getChildFile ("GoaSynth").getChildFile ("tuning.scl");
+        const bool had = machineWide.existsAsFile();
+        const auto before = had ? machineWide.loadFileAsString() : juce::String();
+        saved.loadScalaFile (scl);
+        saved.getStateInformation (state);
+        loaded.setStateInformation (state.getData(), (int) state.getSize());
+        if (! loaded.synth.scala.isLoaded() || loaded.synth.scala.getDegreeCount() != 2)
+            std::printf ("audit: project tuning was not restored\n"), ++fails;
+        if (had) machineWide.replaceWithText (before); else machineWide.deleteFile();
+        scl.deleteFile();
+    }
+
+    // Shutting down cancels a request that is still connecting.
+    {
+        const auto start = juce::Time::getMillisecondCounter();
+        {
+            NetworkWorkers workers;
+            workers.pool.addJob ([] { AiCloudGen::testConnection (AiCloudGen::Engine::Custom,
+                                                                  "http://10.255.255.1/v1", {}); });
+            juce::Thread::sleep (500);
+        }
+        const auto ms = juce::Time::getMillisecondCounter() - start;
+        std::printf ("network: shutdown with a request in flight took %u ms\n", ms);
+        if (ms > 5000)
+            std::printf ("audit: shutdown waited for the request timeout\n"), ++fails;
     }
 
     std::printf (fails == 0 ? "ROUND TRIP OK\n" : "FAILURES: %d\n", fails);

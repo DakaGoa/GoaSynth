@@ -261,10 +261,17 @@ float UserWave::sample (float phase01, float pos01) const noexcept
 //==============================================================================
 void WavetableBank::rebuild (const UserWave& wave, juce::uint64 frameMask)
 {
+    const int current = active.load (std::memory_order_relaxed);
+    auto& next = mips[(size_t) (1 - current)];
+
     for (int f = 0; f < frameCount; ++f)
     {
         if ((frameMask & ((juce::uint64) 1 << f)) == 0)
+        {
+            for (int m = 0; m < mipCount; ++m)
+                next[(size_t) (m * frameCount + f)] = mips[(size_t) current][(size_t) (m * frameCount + f)];
             continue;
+        }
 
         // Time-domain table for this exact frame (DC-free, normalised).
         std::vector<float> full;
@@ -300,7 +307,7 @@ void WavetableBank::rebuild (const UserWave& wave, juce::uint64 frameMask)
         for (int m = 0; m < mipCount; ++m)
         {
             const int n = tableSize >> m;
-            auto& t = mips[(size_t) (m * frameCount + f)];
+            auto& t = next[(size_t) (m * frameCount + f)];
             t.assign ((size_t) n, 0.0f);
 
             // This mip can only hold harmonics up to n/2 - 1 without aliasing.
@@ -327,6 +334,7 @@ void WavetableBank::rebuild (const UserWave& wave, juce::uint64 frameMask)
             }
         }
     }
+    active.store (1 - current, std::memory_order_release);
 }
 
 //==============================================================================

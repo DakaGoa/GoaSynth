@@ -70,9 +70,9 @@ inline int nearestScaleNote (int midiNote, int scaleIdx, int rootPc)
 
 //==============================================================================
 // Parse Scala text: lines starting with '!' are comments; then a description
-// line, a note count, and N degree lines — cents ("204.0"), ratios ("6/5")
-// or decimal ratios ("1.25"). Unison (0 cents) is implicit. Returns false on
-// malformed input.
+// line, a note count, and N degree lines. A value with a '.' is cents
+// ("204.0"); anything else is a ratio ("6/5", "2"). Unison (0 cents) is
+// implicit. Returns false on malformed input.
 inline bool parseScl (const juce::String& text, juce::String& description,
                       std::vector<double>& degreeCents)
 {
@@ -135,8 +135,8 @@ inline bool parseScl (const juce::String& text, juce::String& description,
     return true;
 }
 
-// Frequency (Hz) of a MIDI note under degreeCents (N degrees per octave),
-// octave-wrapped, anchored so A4 (note 69) stays at 440 Hz *and* a fine
+// Frequency (Hz) of a MIDI note under degreeCents (N degrees per period; the
+// file's last value is the period, usually the 1200-cent octave), anchored so A4 (note 69) stays at 440 Hz *and* a fine
 // offset in cents is applied. baseHz overrides the 440 anchor (432 Hz tuning
 // etc.). Empty table = 12-TET.
 inline double freqForNote (const std::vector<double>& degreeCents, int midiNote,
@@ -150,11 +150,12 @@ inline double freqForNote (const std::vector<double>& degreeCents, int midiNote,
     const int N = (int) degreeCents.size() - 1;   // degrees per octave (period)
     const int oct = (int) std::floor ((double) n / (double) N);
     const int deg = n - oct * N;
-    const double cents = degreeCents[(size_t) deg] + 1200.0 * oct;
+    const double period = degreeCents.back() > 0.0 ? degreeCents.back() : 1200.0;
+    const double cents = degreeCents[(size_t) deg] + period * oct;
 
     const int anchorOct  = 69 / N;
     const int anchorDeg  = 69 - anchorOct * N;   // degree index of A4 in-scale
-    const double anchor  = degreeCents[(size_t) anchorDeg] + 1200.0 * anchorOct;
+    const double anchor  = degreeCents[(size_t) anchorDeg] + period * anchorOct;
 
     return baseHz * std::pow (2.0, (cents - anchor + fineCents) / 1200.0);
 }

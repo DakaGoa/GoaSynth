@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include <array>
+#include "AiCloudGen.h"
 #include "SynthEngine.h"
 #include "Parameters.h"
 
@@ -110,6 +111,9 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    // Keeps background requests alive while any instance exists.
+    juce::SharedResourcePointer<NetworkWorkers> network;
+
     // Sequencer UI feedback (audio thread writes, editor polls).
     std::atomic<float> gatePlayhead { -1.0f };  // 0..1 through the step, -1 idle
     std::atomic<int>   gateStep    { -1 };      // currently sounding gate step
@@ -174,6 +178,16 @@ private:
 
     static juce::AudioProcessor::BusesProperties busProps();
     float computeDelaySamples();
+
+    // Parameters whose ids are built from a number. Looked up once: building the
+    // id string on the audio thread allocates.
+    struct ModSlotParams { std::atomic<float>* src[2]; std::atomic<float>* dst[2];
+                           std::atomic<float>* amt[2]; std::atomic<float>* curve; std::atomic<float>* lag; };
+    std::array<ModSlotParams, (size_t) param::modSlots> modParams {};
+    std::array<std::atomic<float>*, 16> gateParams {}, arpStepParams {}, arpVelParams {}, arpGateParams {};
+
+    // Project state keeps the loaded .scl text so a song reopens in its tuning.
+    juce::String scalaText;
 
     // OTT-style multiband compressor: three bands (Butterworth crossovers at
     // 220 Hz and 2 kHz) each driving a fast upward+downward compressor whose
@@ -243,7 +257,7 @@ private:
     goa::MasterLimiter limiter;
     juce::SmoothedValue<float> delayTimeSmoothed;
     float fbL = 0.0f, fbR = 0.0f;                // damped delay-feedback state
-    StepClock gateClock, arpClock, pumpClock;
+    StepClock gateClock, pumpClock;
 
     // Trancegate smoothing: re-drawn gate edges get a ~1 ms equal-power ramp
     // (sample-accurate boundaries keep the grid, ramps kill the clicks).

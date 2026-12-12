@@ -1,9 +1,16 @@
 {
-  "latest": "1.7.1",
+  "latest": "1.7.2",
   "url": "https://dakagoa.com/goasynth/",
   "notes": [
-    "Check for updates now reads the update feed from https://dakagoa.com/version.json, and the About card and links point at the new site address. Builds up to 1.7.0 keep working: they read the old address, which stays up to date.",
-    "The release package carries LICENSE.txt (the AGPLv3 text) instead of a separate EULA page."
+    "The arp now plays one step earlier, on the same beat grid as the trancegate. Songs that use the arp will sound different.",
+    "Delay echoes lose more treble on each repeat, as they were meant to.",
+    "UP-DOWN arp direction now goes up and back down.",
+    "Large audio buffers no longer drop arp notes or gate steps.",
+    "A custom tuning (.scl) is now saved with the project, and scales that do not repeat at the octave play correctly.",
+    "Loading a preset no longer keeps drawn wave frames from the previous one.",
+    "Fewer possible clicks while drawing a wave, moving the EQ or running the arp.",
+    "Closing the plugin while an AI or update request is running no longer risks a crash.",
+    "Uninstall asks for administrator rights when needed and removes every file. A failed update keeps the old version."
   ],
   "released": "12 December 2026",
   "installer_size": "21.8 MB"

@@ -2,7 +2,7 @@
 """Build every test target, prove the binaries are current, then run them.
 
     python tools/run-checks.py                 # build, verify, run the lot
-    python tools/run-checks.py -R DocsCheck    # one test, still built and verified
+    python tools/run-checks.py -R RoundTrip    # one test, still built and verified
     python tools/run-checks.py --list          # what it would run, and costs
     python tools/run-checks.py --no-build      # verify and run what is there
 

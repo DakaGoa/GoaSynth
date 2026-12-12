@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """Cut the distributable GoaSynth release package for Windows.
 
-One command turns the built GoaSynth-Setup installer into the ZIP buyers
-download, and publishes the numbers they verify it with:
+One command turns the built GoaSynth-Setup installer into the ZIP people
+download, and writes the checksums they verify it with:
 
     python tools/make-release.py
 
 What it writes
 --------------
-    dist/GoaSynth-<version>-win64.zip    the package: Setup installer, licence
-                                         helper, README.txt, EULA.txt
+    dist/GoaSynth-<version>-win64.zip    the package: Setup installer, README.txt, LICENSE.txt
     dist/MANIFEST.txt                    every member, size and SHA-256
-    dist/SHA256SUMS.txt                  copy of the published checksum file
-    docs/downloads/SHA256SUMS.txt        the published checksum file (served)
-    docs/goasynth/index.html                      the "Verify your download" block,
-                                         regenerated from the real hashes
+    dist/SHA256SUMS.txt                  the checksum file the GitHub release publishes
+
+The website (https://github.com/DakaGoa/dakagoa.com) picks the checksums up from
+the release; this script touches nothing outside dist/.
 
 The ZIP is deterministic: entries are sorted, timestamps come from the Setup
 installer binary, and the compression level is pinned. Re-running it on the same
@@ -34,7 +33,6 @@ Plain Python 3, no third-party modules, nothing to install.
 from __future__ import annotations
 
 import hashlib
-import html
 import re
 import subprocess
 import sys
@@ -49,9 +47,6 @@ VST3_BINARY = VST3_BUNDLE / "Contents" / "x86_64-win" / "GoaSynth.vst3"
 SETUP_EXE = BUILD / "GoaSynthSetup_artefacts" / "Release" / "GoaSynth-Setup.exe"
 STANDALONE_EXE = BUILD / "GoaSynth_artefacts" / "Release" / "Standalone" / "GoaSynth.exe"
 DIST = ROOT / "dist"
-INDEX_HTML = ROOT / "docs" / "goasynth" / "index.html"
-PUBLISHED_SUMS = ROOT / "docs" / "downloads" / "SHA256SUMS.txt"
-EULA_HTML = ROOT / "docs" / "legal" / "eula.html"
 
 REPO_URL = "https://github.com/DakaGoa/GoaSynth"
 SITE_URL = "https://dakagoa.com/"
@@ -117,7 +112,7 @@ def source_commit() -> str:
     """The commit that last changed what the plugin is built from.
 
     Deliberately not HEAD. The package records this hash, and the packaging run
-    then commits the files it generated - docs, checksums - which moves HEAD
+    then may commit generated files, which moves HEAD
     without moving the sources. Quoting HEAD would mean no run could ever
     reproduce the previous one, and the release would never settle.
     """
@@ -174,7 +169,7 @@ What is in this package
 -----------------------
   GoaSynth-Setup-{version}.exe  the installer - run this
   README.txt              this file
-  EULA.txt                the licence terms (AGPLv3) for the software
+  LICENSE.txt             the licence terms (AGPLv3) for the software
 
 Install (Windows)
 -----------------
@@ -223,7 +218,7 @@ Source code
 -----------
 GoaSynth is free and open source. The source is published under the AGPLv3 at {REPO_URL},
 and this build carries the same terms: use it, study it, change it, share it.
-The agreement that covers this build is in EULA.txt.
+The licence that covers this build is in LICENSE.txt.
 
 Support
 -------
@@ -235,50 +230,9 @@ endorsed by Steinberg.
 """
 
 
-def html_to_text(markup: str) -> str:
-    """Good enough for a legal page of headings, paragraphs and lists."""
-    markup = re.sub(r"(?s)<!--.*?-->", "", markup)
-    markup = re.sub(r"(?s)<(script|style|nav)\b.*?</\1>", "", markup)
-    markup = re.sub(r"(?i)</(p|h1|h2|h3|h4|li|dd|dt|blockquote)>", "\n\n", markup)
-    markup = re.sub(r"(?i)<br\s*/?>", "\n", markup)
-    markup = re.sub(r"(?i)<li\b[^>]*>", "  - ", markup)
-    markup = re.sub(r"(?s)<[^>]+>", "", markup)
-    markup = html.unescape(markup)
-    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in markup.split("\n")]
-    text = "\n".join(lines)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
-
-
-def eula_text(version: str) -> str:
-    page = EULA_HTML.read_text(encoding="utf-8")
-    title = re.search(r"<h1>(.*?)</h1>", page, re.S)
-    article = re.search(r"(?s)<article class=\"legal\">(.*?)</article>", page)
-    if not article:
-        die("could not find <article class=\"legal\"> in docs/legal/eula.html")
-
-    body = html_to_text(article.group(1))
-    heading = f"{html_to_text(title.group(1)) if title else 'Licence Agreement (EULA)'}\n"
-    heading += "=" * max(len(heading) - 1, 1) + "\n\n"
-
-    return (
-        heading
-        + f"GoaSynth {version} - the agreement that covers this build.\n"
-          f"Published at {SITE_URL}legal/eula.html - this text is generated from that page.\n\n"
-        + body
-        + f"\n\nSource of the headings and contents: {SITE_URL}legal/eula.html\n"
-    )
-
-
-# ---------------------------------------------------------------------------
-# The package
-# ---------------------------------------------------------------------------
-def add_file(archive: zipfile.ZipFile, path: Path, name: str, stamp: tuple) -> None:
-    info = zipfile.ZipInfo(name, date_time=stamp)
-    info.compress_type = zipfile.ZIP_DEFLATED
-    info.external_attr = 0o644 << 16
-    archive.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED,
-                     compresslevel=9)
+def licence_text() -> str:
+    """The AGPLv3 text the repository ships, so the package carries its own terms."""
+    return (ROOT / "LICENSE").read_text(encoding="utf-8")
 
 
 def add_text(archive: zipfile.ZipFile, text: str, name: str, stamp: tuple) -> None:
@@ -308,7 +262,7 @@ def build_zip(zip_path: Path, version: str, commit: str,
 
     readme = readme_text(version, commit, built, zip_path.name,
                          setup_sha, setup_size, standalone_sha, standalone_size)
-    eula = eula_text(version)
+    licence = licence_text()
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         # The installer travels under a name that carries its version, so a
@@ -320,7 +274,7 @@ def build_zip(zip_path: Path, version: str, commit: str,
                      stamp)
 
         add_text(archive, readme, "README.txt", stamp)
-        add_text(archive, eula, "EULA.txt", stamp)
+        add_text(archive, licence, "LICENSE.txt", stamp)
 
     data = zip_path.read_bytes()
     return (len(data), hashlib.sha256(data).hexdigest(),
@@ -357,10 +311,8 @@ def write_manifests(zip_name: str, zip_size: int, zip_sha: str,
 #     {standalone_sha}  GoaSynth.exe  ({thousands(standalone_size)} bytes)
 #
 # The ZIP is {pretty_size(zip_size)} and holds the Setup installer (which puts
-# the plugin and the standalone app in place), a README.txt and the EULA.
+# the plugin and the standalone app in place), a README.txt and the licence.
 """
-    PUBLISHED_SUMS.parent.mkdir(parents=True, exist_ok=True)
-    PUBLISHED_SUMS.write_text(published, encoding="utf-8", newline="\n")
     (DIST / "SHA256SUMS.txt").write_text(published, encoding="utf-8", newline="\n")
 
 
@@ -396,49 +348,6 @@ def write_manifest(zip_name: str, zip_size: int, zip_sha: str,
     )
 
 
-def refresh_site_block(zip_name: str, zip_size: int, zip_sha: str,
-                       setup_sha: str, setup_size: int,
-                       standalone_sha: str, standalone_size: int,
-                       version: str, commit: str, built: str) -> bool:
-    """The site quotes the hashes, so the release writes them there itself.
-
-    A published checksum that has to be edited by hand is a checksum that goes
-    stale on the next release; this block is generated instead.
-    """
-    begin = "<!-- release:begin — generated by tools/make-release.py; edit that, not this -->"
-    end = "<!-- release:end -->"
-    indent = " " * 8
-    page = INDEX_HTML.read_text(encoding="utf-8")
-
-    block = "\n".join([
-        indent + begin,
-        '        <dl class="kv">',
-        f'          <dt>Version</dt><dd>{version}</dd>',
-        f'          <dt>Built</dt><dd>{built}, from commit <code>{commit}</code></dd>',
-        f'          <dt>Download</dt><dd><code>{zip_name}</code> — {pretty_size(zip_size)}</dd>',
-        f'          <dt>ZIP SHA-256</dt><dd><code>{zip_sha}</code></dd>',
-        f'          <dt>Setup SHA-256</dt><dd><code>{setup_sha}</code> — the '
-        f'<code>GoaSynth-Setup-{version}.exe</code> installer inside the ZIP, '
-        f'{thousands(setup_size)} bytes</dd>',
-        f'          <dt>Standalone SHA-256</dt><dd><code>{standalone_sha}</code> — the '
-        f'<code>GoaSynth.exe</code> installed next to the plugin, '
-        f'{thousands(standalone_size)} bytes — verify it after installing</dd>',
-        "        </dl>",
-        "        " + end,
-    ])
-
-    # Leading whitespace is part of the match: otherwise every run would keep
-    # the old indentation and add its own, drifting the block right for ever.
-    pattern = re.compile(r"(?s)[ \t]*<!-- release:begin.*?<!-- release:end -->")
-    if not pattern.search(page):
-        die("docs/goasynth/index.html has no release:begin/release:end block to write the hashes into")
-
-    updated = pattern.sub(lambda _: block, page, count=1)
-    changed = updated != page
-    INDEX_HTML.write_text(updated, encoding="utf-8", newline="\n")
-    return changed
-
-
 # ---------------------------------------------------------------------------
 def main() -> int:
     print("make-release: cutting the Windows package\n")
@@ -460,9 +369,6 @@ def main() -> int:
                     standalone_sha, standalone_size,
                     version, commit, built_text)
     write_manifest(zip_name, zip_size, zip_sha, version, commit, built_text)
-    rewritten = refresh_site_block(zip_name, zip_size, zip_sha, setup_sha, setup_size,
-                                  standalone_sha, standalone_size,
-                                  version, commit, built_text)
 
     print(f"  dist/{zip_name}            {pretty_size(zip_size)}")
     print(f"      sha256 {zip_sha}")
@@ -471,10 +377,8 @@ def main() -> int:
     print(f"  GoaSynth.exe (standalone)  {thousands(standalone_size)} bytes, published "
           f"for post-install checks")
     print(f"      sha256 {standalone_sha}")
-    print(f"  docs/downloads/SHA256SUMS.txt   published")
+    print(f"  dist/SHA256SUMS.txt              the checksum file the release publishes")
     print(f"  dist/MANIFEST.txt               {zip_name} + every member")
-    print(f"  docs/goasynth/index.html                 verify block "
-          f"{'regenerated' if rewritten else 'already current'}")
     print("\nNot committed and not uploaded: the ZIP belongs on your store or "
           "customer-library\nhosting, next to the checksum file, and never in a "
           "public repository.")

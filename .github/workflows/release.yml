@@ -13,16 +13,9 @@ name: Release
 #   → generate the release notes from CHANGELOG.md
 #   → create the Release with the ZIP, the versioned installer, and both
 #     checksum files attached
-#   → land the site update on main: the download row in the release notes is
-#     regenerated with --download-row auto, which shows it only once the
-#     assets it links actually exist (they do from the previous step), and
-#     the site's verify block adopts this run's real hashes. That commit is
-#     what deploys the site.
-#
-#     Ordering is the point: a local commit before the release exists would
-#     either ship dead download links or need a network probe (which a
-#     reproducible --check cannot rely on), so the row is gated on the
-#     release being created and lands afterwards, from the tagged checkout.
+#   → refresh the legacy update feed (docs/version.json) on main, for builds
+#     up to 1.7.0. The website lives in its own repository and syncs the
+#     release (changelog, checksums, download row) by itself.
 #
 # If the tag's version has no CHANGELOG.md section, the release is still
 # published, but with a placeholder body and a warning annotation, so a tag
@@ -74,7 +67,6 @@ jobs:
 
       - name: Package the release ZIP and the installer
         run: |
-          mkdir -p docs/downloads
           python tools/make-release.py
           # The Setup installer ships twice: inside the ZIP (the documented
           # buyer flow, verified against the site's checksums) and as a
@@ -89,10 +81,10 @@ jobs:
       - name: Generate release notes from CHANGELOG.md
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if python tools/make-changelog.py --release-body "$VERSION" > release-body.md; then
+          if python tools/release-notes.py --body "$VERSION" > release-body.md; then
             echo "Release notes for $VERSION taken from CHANGELOG.md."
           else
-            echo "::warning::CHANGELOG.md has no section for $VERSION — publishing a placeholder body. Add the section (python tools/make-changelog.py --check enforces it) and edit the release on GitHub, or delete and re-push the tag."
+            echo "::warning::CHANGELOG.md has no section for $VERSION — publishing a placeholder body. Add the section (python tools/release-notes.py --check enforces it) and edit the release on GitHub, or delete and re-push the tag."
             {
               echo "## GoaSynth $VERSION"
               echo
@@ -122,28 +114,26 @@ jobs:
             echo "GoaSynth-Setup-${version}.exe (direct download) + its .sha256, SHA256SUMS.txt (hashes for all of it)"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Land the download row and the hashes on main
+      - name: Update the legacy update feed on main
         run: |
-          # The Release workflow just created the assets the site's download
-          # row links, so only now may that row appear. Regenerate the notes
-          # with --download-row auto (it sees a live ZIP and keeps the row) —
-          # the local pre-release run used the default, which ships no row
-          # for a version with no release yet. The verify block and the
-          # published checksums adopt this run's real numbers, so the site
-          # quotes exactly the bytes buyers download.
-          cp dist/SHA256SUMS.txt docs/downloads/SHA256SUMS.txt
-          python tools/make-changelog.py --download-row auto
+          # GoaSynth 1.7.0 and older read https://dakagoa.github.io/GoaSynth/version.json,
+          # served from this repository's docs/. Newer builds read the website
+          # (https://github.com/DakaGoa/dakagoa.com), which syncs this release
+          # on its own schedule. Keep the legacy feed current so old installs
+          # still hear about the new version.
+          SIZE=$(python -c "import os,sys; n=os.path.getsize(sys.argv[1]); print(f'{n/1024**2:.1f} MB')" "dist/GoaSynth-Setup-${version}.exe")
+          python tools/release-notes.py --feed docs/version.json --installer-size "$SIZE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/goasynth/index.html docs/version.json docs/downloads/SHA256SUMS.txt
+          git add docs/version.json
           if git diff --cached --quiet; then
-            echo "Site already current — nothing to commit."
+            echo "Legacy feed already current - nothing to commit."
           else
-            git commit -m "Release ${version}: land the download row and the published hashes on the site"
+            git commit -m "Release ${version}: update the legacy update feed"
             if git push origin HEAD:main; then
-              echo "Site update pushed to main; Pages deploys it with the download row." >> "$GITHUB_STEP_SUMMARY"
+              echo "Legacy feed pushed to main. The website picks the release up on its next sync." >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "::error::Could not push the site update to main (main moved past the tag?). The release itself is published; land the row by hand: run 'python tools/make-changelog.py --download-row auto' on main, commit, push."
+              echo "::error::Could not push the legacy feed to main (main moved past the tag?). The release itself is published; run 'python tools/release-notes.py --feed docs/version.json --installer-size \"<size>\"' on main, commit, push."
               exit 1
             fi
           fi

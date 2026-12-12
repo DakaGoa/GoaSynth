@@ -721,6 +721,7 @@ int main()
         // MOD section for the full story).
         const juce::Image shot = ed->createComponentSnapshot (
             ed->getLocalBounds(), false, 1.0f, juce::SoftwareImageType());
+        juce::File (GOASYNTH_DOCS_ASSETS).createDirectory();   // build/screenshots, made on first use
         const auto f = juce::File (GOASYNTH_DOCS_ASSETS "/ui-overview.png");
         juce::PNGImageFormat png;
         juce::MemoryOutputStream mo;
@@ -2390,13 +2391,13 @@ int main()
             EXPECT (! res->isVisible(), "clicking the backdrop dismisses the dialog");
         }
 
-        // docs/version.json is the update-check feed. It follows the newest
-        // RELEASED version (tools/make-changelog.py writes it from
-        // CHANGELOG.md), which can legitimately lag the running build while
+        // docs/version.json is the legacy update-check feed (GoaSynth 1.7.0 and
+        // older read it; newer builds read the website's feed). It follows the
+        // newest RELEASED version (tools/release-notes.py writes it from
+        // CHANGELOG.md in the Release workflow), which can legitimately lag the running build while
         // the next release is in development — but it may never advertise a
         // release newer than this build, and it must stay a sane version.
-        const juce::File docsDir = juce::File (GOASYNTH_DOCS_ASSETS)
-                                       .getParentDirectory();
+        const juce::File docsDir = juce::File (GOASYNTH_DOCS_DIR);
         const juce::var feed = juce::JSON::parse (
             docsDir.getChildFile ("version.json").loadFileAsString());
         const juce::String latest = feed.getProperty ("latest", {}).toString();

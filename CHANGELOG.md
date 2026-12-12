@@ -30,6 +30,10 @@ tests and publishes the GitHub release with the notes from this file.
 
 ## [Unreleased]
 
+### Changed
+- **Check for updates** now reads the update feed from `https://dakagoa.com/version.json`, and the About card and links point at the new site address. Builds up to 1.7.0 keep working: they read the old address, which stays up to date.
+- The release package carries `LICENSE.txt` (the AGPLv3 text) instead of a separate EULA page.
+
 ## [1.7.0] - 2026-12-11
 
 GoaSynth is free and open source now, under the AGPLv3.

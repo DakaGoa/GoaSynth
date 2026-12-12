@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the GoaSynth brand assets: app icon + logo, in the UV GOA palette.
 
-    python tools/make-brand.py            # writes into Assets/ and docs/
+    python tools/make-brand.py            # writes into Assets/ and build/site-assets/
 
 Everything is drawn procedurally (no font files needed) from the plugin's
 house palette — the same three accents the editor's uvGradient() uses:
@@ -21,7 +21,7 @@ Outputs
     Assets/icon_512.png   ICON_BIG for juce_add_plugin / juce_add_gui_app
     Assets/icon_256.png   docs / store / general use
     Assets/icon_32.png    ICON_SMALL for juceaide's Windows .ico
-    docs/favicon.ico      multi-size 16/32/48 favicon for the website
+    build/site-assets/favicon.ico   multi-size favicon, to copy into the website repo
     Assets/goasynth-logo.png   raster lockup, mark + GOASYNTH wordmark
     Assets/goasynth-logo-white.png   lockup with white wordmark (dark grounds)
     Assets/goasynth-logo-square.png  1024x1024 stacked lockup
@@ -61,7 +61,10 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "Assets")
-DOCS = os.path.join(ROOT, "docs")
+# The website lives in its own repository (DakaGoa/dakagoa.com): the favicon and touch icon
+# are written to build/site-assets/ for copying into that repo's docs/ folder.
+DOCS = os.path.join(ROOT, "build", "site-assets")
+os.makedirs(os.path.join(DOCS, "assets"), exist_ok=True)
 
 # --- house palette (Source/PluginEditor.cpp, uvPalette()) --------------------
 VIOLET = (0x9B, 0x6C, 0xFF)
@@ -411,12 +414,12 @@ def main():
     fav_src = big.resize((256, 256), Image.LANCZOS)
     fav_src.save(os.path.join(DOCS, "favicon.ico"),
                  sizes=[(16, 16), (32, 32), (48, 48)])
-    print("  docs/favicon.ico")
+    print("  build/site-assets/favicon.ico")
 
     # the site's screenshot folder is docs/assets (lowercase on the published
     # host), so the touch icon is copied there alongside the og:image assets
     fav_src.save(os.path.join(DOCS, "assets", "icon_256.png"))
-    print("  docs/assets/icon_256.png")
+    print("  build/site-assets/assets/icon_256.png")
 
     logo = make_png_logo()
     logo.save(os.path.join(ASSETS, "goasynth-logo.png"))

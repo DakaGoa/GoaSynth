@@ -26,9 +26,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@v4
 
-      - name: Check product-directory deployment verification
-        run: python -m unittest discover -s tests -p test_check_deployed.py -v
-
       - name: Read the project version
         run: |
           VERSION=$(sed -n 's/^project(GoaSynth VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)

@@ -2,10 +2,10 @@
 
 **Version 1.7.0.** Numbering: every functional change bumps the minor (1.2 →
 1.3 → …); the major stays 1 until the owner explicitly says otherwise, and
-updates to this website or repository never change it — only VST changes do.
+changes to the website (its own repository) never change it — only VST changes do.
 The header's **MENU** dropdown carries an About card (version and the free
 licence line), **Check for updates** — which compares the running build against
-`docs/version.json` on the product site and always answers with a dialog, even
+the update feed on the product site and always answers with a dialog, even
 when the feed is unreachable — it shows what changed, when it shipped and how
 big the download is, and when a new version is available its download link
 fetches the new installer straight from the release
@@ -22,8 +22,8 @@ PWM pads — with tempo-synced ping-pong delay, chorus, phaser and reverb built 
 
 **[The GoaSynth site →](https://dakagoa.com/)** — the full feature
 tour, screenshots and install steps. Free and open source (AGPLv3) for
-Windows, macOS and Linux. The site lives in [`docs/`](docs/)
-in this repository and is published from it by GitHub Pages.
+Windows, macOS and Linux. The site has its own repository,
+[DakaGoa/dakagoa.com](https://github.com/DakaGoa/dakagoa.com).
 
 ## Scale quantizer & microtuning
 The arp sequencer (and, with **LOCK**, live playing) snaps into one of nine
@@ -397,239 +397,24 @@ containing `.goapreset` files — so it's easy to email, torrent or archive.
 
 ## Website
 
-The landing/documentation site lives in [`docs/`](docs/) as plain static files — no build step,
-no dependencies, no external requests. It is published at **https://dakagoa.com/**.
-The site is branded **DakaGoaAudio**. Its homepage at `docs/index.html` shows the GoaSynth and
-G-AcidBase overviews, then a card grid for the four free mix tools. Clicking a plugin title, a
-screenshot or an Explore button opens the full page: `docs/goasynth/index.html` for GoaSynth,
-`docs/gacidbase/index.html` for G-AcidBase, and `docs/gsidechain/`, `docs/gkickhealer/`,
-`docs/gmaster/` and `docs/gaether/` for the free tools — each of which is its own repository.
-Both product pages link back to the homepage. Existing root release-note/install fragments
-are forwarded to GoaSynth's page; the two version feeds keep their existing paths.
+The site for GoaSynth and the other DakaGoaAudio plugins lives in its own repository,
+**[DakaGoa/dakagoa.com](https://github.com/DakaGoa/dakagoa.com)**, and is published at
+**https://dakagoa.com/**. This repository holds only the plugin.
 
-Open `docs/index.html` directly, or point any static host (GitHub Pages, Netlify, Cloudflare Pages)
-at the `docs` folder. `docs/.nojekyll` is already there for GitHub Pages.
+The two stay in step without sharing a repository:
 
-It covers the whole plugin — engine, wavetable drawing, filters and routing (including F-DRIVE /
-F-FB and the vowel bank), envelopes/LFOs, the mod matrix, the FX chain and OTT, trancegate and arp
-(with the scale quantiser and the FILL helper), the tuning section (nine scales, LOCK, Scala `.scl`
-microtuning), pump / analog character / QUALITY, the AI patch designer (the offline LOCAL engine, the
-optional cloud engines, the correction round and the learned memory), preset browser/packs, the three
-skins, full specifications, per-OS install steps, the free/AGPLv3 licence position, and an FAQ — plus an interactive **Play**
-section (the trancegate demo, synthesised in the browser with the Web Audio API, no samples) — and
-embeds five screenshots in `docs/assets/`.
-
-GoaSynth is free, so the site has no pricing or checkout: the download buttons point at the release
-assets. `DocsCheck` (below) fails if any page quotes a euro price or promises a trial.
-
-### Generated G-AcidBase update feed
-
-[`docs/gacidbase/version.json`](docs/gacidbase/version.json) and the **Change Log** section of
-[`docs/gacidbase/index.html`](docs/gacidbase/index.html#changelog) are generated, not hand-maintained.
-Every released changelog section gets a stable `gacidbase/#vX.Y.Z` anchor, newest first.
-The plugin's update dialog links the offered version; TOOLS → CHANGE LOG opens `#changelog`.
-Unreleased entries are excluded from both outputs; HTML notes are escaped before rendering.
-Its five-field schema and existing URL are unchanged, so installed plugins need no rebuild.
-
-Sources (both are outside the published `docs/` folder):
-- [`tools/gacidbase/CHANGELOG.md`](tools/gacidbase/CHANGELOG.md): newest released version,
-  date, and plain-text notes; Unreleased is excluded.
-- [`tools/gacidbase/release.json`](tools/gacidbase/release.json): the latest stable GitHub
-  release's tag and exact ZIP byte size, saved by the refresh command.
-
-```bash
-# After publishing the corresponding release and adding its changelog section:
-python tools/make-gacidbase-feed.py --refresh --tag vX.Y.Z
-# Regenerate offline from the saved release record:
-python tools/make-gacidbase-feed.py
-# CI/local read-only drift check (no network):
-python tools/make-gacidbase-feed.py --check
-python -m unittest discover -s tests -p test_gacidbase_feed.py -v
-```
-
-The newest released changelog version must match the GitHub tag. Missing/duplicate notes,
-invalid dates or tags, draft/prerelease releases, and missing/invalid ZIP sizes fail before
-writes. `--tag` is an optional exact-match safeguard, not a way to select an old release.
-The date comes from the changelog; size is derived from release asset bytes using the existing
-MiB-rounded-as-MB presentation. Commit the changelog, refreshed release record, and generated
-feed and generated product page together. Refreshing also updates the size after an asset is replaced under the same tag.
-
-The `G-AcidBase update feed` workflow and CTest's `GAcidBaseFeedCheck`/`GAcidBaseFeedTest`
-reject hand edits. Offline checks compare with the **saved** release snapshot; they do not
-claim to detect a newer remote release or an asset replacement until you run `--refresh`.
-This workflow only checks: it never commits, pushes, publishes, or builds either plugin.
-The plugin's existing packaging gate still checks the live feed against the binary version.
-
-`docs/app.js` is only the skin switcher: clicking the three skin cards repaints the whole site
-(UV GOA / STEEL / WARM), the same skins the plugin ships with. GoaSynth is free, so there is no store,
-price or checkout to configure.
-
-### Being found: robots, sitemap and one canonical address
-
-The site ships the files a search engine looks for, so a page becomes crawlable without anyone
-remembering to submit it:
-
-- `docs/robots.txt` allows the whole tree and names the sitemap — there is no private area, no admin
-  route and nothing to exclude.
-- `docs/sitemap.xml` lists **every** published page.
-- Every page declares a `<link rel="canonical">` (the landing page and the four legal pages), and the
-  landing page carries Open Graph / Twitter cards plus a `SoftwareApplication` JSON-LD block, so a
-  link preview and a rich result read the price, the platforms and the preset count from data rather
-  than guessing them from prose.
-
-Neither file is written by hand. The pages say where they live — each page's canonical link — and
-the tool reads that and writes the other two:
-
-```bash
-python tools/make-site-index.py           # rewrite robots.txt and sitemap.xml
-python tools/make-site-index.py --check   # report whether they have drifted (exit 1 if so)
-```
-
-It reads every `.html` file under `docs/`, refuses a page with no canonical link (or with two, or with
-a relative one), refuses two pages claiming different origins, and writes the sitemap from the
-canonicals that remain — so a new page is picked up by *being* a page, and there is no second list to
-keep in step. Search-engine verification files (`google*.html`) are recognised as tokens and skipped.
-The output is deterministic, so re-running it over an unchanged tree is a no-op.
-
-`DocsCheck` checks the same three files at test time, which is the backstop: it compares every page's
-canonical address against the sitemap and `robots.txt`, fails when a published page is missing from
-the sitemap, and fails when the sitemap lists a URL that nothing serves. So a forgotten page fails the
-build, and this tool is the one-command fix.
-
-It also re-derives the absolute URLs in each page's head: `og:url` becomes that page's own canonical,
-and `og:image` / `twitter:image` are re-rooted at the site root — including social cards, which is the
-one place a stale host stayed invisible until somebody shared a link and got a broken image. The
-default screenshot's path lives in `SITE_IMAGE` at the top of the tool. Each product page keeps
-its own `assets/` screenshot path while its host is re-rooted.
-
-The site lives at `https://dakagoa.com/` (a GitHub Pages custom domain, set by `docs/CNAME`;
-the old `dakagoa.github.io/GoaSynth/` addresses redirect there). The pages are the only place that
-address is written down, so moving it again is: edit the canonical links, run the tool, commit.
-`DocsCheck` fails if a page is left behind.
-
-Each product page's `SoftwareApplication` JSON-LD is re-rooted the same way, and it needs no list of
-paths: the block names its own site URL in the `WebSite` node's `url`, so the tool replaces that
-prefix wherever the block uses it — the `@id` fragments, the offer URL, the app URL, the image and
-the three screenshots. The block is parsed before and after the rewrite, so a rewrite can never leave
-invalid structured data behind. Screenshot paths stay in the page, where a person reads them, and
-adding a fourth screenshot is a page edit rather than a tool edit.
-
-One piece of structured data is **deliberately absent**: there is no `FAQPage` block for the FAQ
-section. Google retired FAQ rich results — its FAQPage documentation now redirects to the
-[Search changelog](https://developers.google.com/search/updates), which records the removal on
-15 June 2026 ("the FAQ rich result feature is no longer shown in Google Search results") — so the
-markup would show nothing in Google while duplicating fifteen answers in a second place to keep in
-step. The FAQ stays visible prose, which still serves readers and AI answer engines. Add it only if
-something that reads it starts paying off; don't add it expecting a rich result.
-
-One file under `docs/` is deliberately *not* a page: `docs/googlebe8101dec58dcb76.html` is Google
-Search Console's proof that the site is ours. It has to be served from the site root, carries no
-canonical and belongs in no sitemap, so `DocsCheck` recognises `google*.html` as a token and exempts
-it from the rules above — and from nothing else, so any other new page still needs a canonical link
-and a sitemap entry. Its *contents*, though, are pinned rather than derived: it is the one fact under
-`docs/` that no file in this repository decides, so `DocsCheck` holds it to the exact bytes it was
-issued with. The failure it guards is invisible — Google fetches the file and looks for its own name
-inside it, so a re-save that adds a trailing newline, writes a UTF-8 byte order mark or "corrects" a
-quote still answers 200 while the console quietly stops recognising the site.
-`DocsCheck` therefore fails on a byte that differs (showing the bytes, escaped, and both lengths), on
-a token that does not name its own file, and on the file being deleted at all. If the property is ever
-re-created, land the new token file and update the pin beside it (and the name on `PublishCheck`'s
-allowlist, which every served file must be on).
-
-Once deployed, submit the site once in [Google Search Console](https://search.google.com/search-console)
-and Bing Webmaster Tools — the Google token above is already live, so verification is a click. A
-sitemap can only be discovered from `robots.txt` after a crawler has been to the site at least once,
-and the first crawl of a new site can take days — so submit it rather than waiting. There is also nothing to hide: if a `/private/` or `/orders/` folder is ever served from
-`docs/`, add a `Disallow` to `robots.txt` *and* a note there saying why, because access control is not
-what a robots file does.
-
-### Before you publish: the preflight check
-
-Because `docs/` *is* the website, a file dropped in there is public the moment you deploy — which is
-how a stray order export, a fulfilment manifest or a pasted keypair ends up on the internet. Run this
-before you push, or let it run with the suite:
-
-```bash
-./build/Release/PublishCheck           # or: ctest -R PublishCheck
-```
-
-It fails on three things: a file in `docs/` that is not on its **allowlist** (the allowlist is the
-list of things meant to be public, so a new page has to be added deliberately); seller-side or secret
-material inside an allowed page (keypair and ledger filenames, the generated key header, a real signed
-serial, API-key shapes, an auth token, someone's own `C:\Users\<name>` profile path — while the
-plugin's documented `C:\Users\Public\...` bank is fine); and a served page linking to something
-outside `docs/`, which would 404 or point at the rest of the repository. Failures print the file and
-line number. `PublishCheckTest` proves each of those cases is actually caught, and that a fresh copy of
-the real site passes.
-
-### Before you publish: the drift guard
-
-`PublishCheck` guards leaks. Nothing guarded *accuracy* — and the site has already gone false once:
-the activation gate and the optional cloud AI engines both landed in `Source/` after the pages were
-written, leaving about twenty statements on the site (two of them in a published privacy policy)
-describing behaviour the plugin no longer had. So a second checker reads the plugin's own source for
-the facts the pages restate, and fails when they disagree:
-
-```bash
-./build/Release/DocsCheck            # or: ctest -R DocsCheck
-```
-
-It checks five things: that **no price** is quoted (a euro amount on any page, legal pages included, fails it); the **preset bank** (the `// FAMILY (n)` headers in
-`Source/Presets.h` against the preset grid, plus the `N patches` headline, and every
-preset the page cites by name — the site's "Patch of the week" card marks its
-patches with `data-preset="NAME"`, which is checked against the real bank; the
-counts alone once let a card advertise `PSYTRANCE BASS 4` and `UPLIFTING LEAD 2`,
-neither of which ships); the **AI defaults** (the
-first model in each cloud table in `Source/AiCloudGen.cpp`, so a retired default like the 2.0 Flash
-era cannot linger on the page); **local storage** (every path the plugin creates via `getChildFile()`
-against the privacy policy, which is what makes the policy self-maintaining); and that **no trial** is promised
-(the plugin has none). `DocsCheckTest` injects each kind of drift into a scratch copy of the
-tree and asserts the guard catches it — a checker whose failure mode is a silent pass needs that
-proof.
-
-The policy documents live in [`docs/legal/`](docs/legal/): the
-[Licence Agreement](docs/legal/eula.html), [Terms](docs/legal/terms.html) and [Privacy Policy](docs/legal/privacy.html). They are
-drafts: every value you must supply is marked with a highlighted `class="ph"` placeholder, and each
-file opens with a comment describing what to replace.
-
-### After you push: is the live site this commit?
-
-Every check above looks at the repository. None of them can see the deploy, because there is no
-deploy until GitHub Pages picks the push up — so "the commit is pushed, therefore the site is that
-commit" is an assumption, and it is the one that has actually been wrong here: a page still being
-served from the previous deploy looks correct to every local check there is.
-
-`tools/check-deployed.py` checks it rather than assuming it. It reads the address out of the pages'
-canonical links — the same source the generators use, so moving to a custom domain needs no edit
-here — walks everything under `docs/`, and fetches each file at the URL it is published at:
-
-```bash
-python tools/check-deployed.py              # is the live site this repository's docs/ tree?
-python tools/check-deployed.py --wait 60    # ...right after a push, let Pages catch up
-python tools/check-deployed.py -v           # list every file and page compared
-```
-
-It compares every file byte for byte, printing both digests on a mismatch so it is clear which side
-is stale; each page's canonical link and `og:url` against the address the page was actually served
-at; the verification token's bytes *and* its exact form; `robots.txt`'s `Sitemap:` line and every
-`<loc>` in the sitemap, each of which has to be served, byte-identical to the file it names, and
-name something the repository publishes; and the one-address property — the address without its
-trailing slash has to redirect to the canonical one, and the `index.html` spelling has to serve the
-same bytes rather than a second copy of the landing page.
-
-Every request carries a throwaway query parameter, because Pages serves with `max-age=600` and a
-plain check would report the *previous* deploy as drift for ten minutes after a push. It refuses to
-run while `docs/` has uncommitted changes, since a difference would then have two possible causes
-and the tool cannot tell you which. Pointing `--base` at a host that is not the address the pages
-declare (a staging copy, say) skips the address comparisons and keeps the file ones, rather than
-reporting a page's production canonical as a failure.
-
-```bash
-python tools/check-deployed.py --base https://staging.example/GoaSynth/   # any host
-```
-
-It exits 0 when the deployed site is this tree, 1 when it is not, and 2 when it could not be
-checked at all.
+* The site reads this repository's public data: each release's `CHANGELOG.md` and
+  `SHA256SUMS.txt`. Its `Sync GoaSynth release` workflow pulls the latest release every few
+  hours and regenerates the release notes, the download row and the update feed
+  (`https://dakagoa.com/version.json`) the plugin's **Check for updates** reads.
+* The site's own CI runs a drift guard against this repository's `Source/` (no price or trial
+  claimed, the preset count, AI model defaults, local storage paths), so a plugin change that
+  makes a page false is caught there.
+* `docs/` here is only the **legacy update feed** (`docs/version.json`, plus a redirect page):
+  GoaSynth 1.7.0 and older read `https://dakagoa.github.io/GoaSynth/version.json`. The Release
+  workflow keeps it current so those installs still hear about new versions.
+* Product screenshots (`ui-overview.png`, `mod-dots.png`, ...) are written by `OverlayTest` to
+  `build/screenshots/`; copy the ones you want into the website repository's `docs/assets/`.
 
 ## Building
 
@@ -638,7 +423,7 @@ toolchain (Linux).
 
 ### Brand assets
 
-The logo and app icon live in `Assets/` and `docs/favicon.ico`, all generated by
+The logo and app icon live in `Assets/` (the website's favicon is written to `build/site-assets/` for the website repository), all generated by
 one deterministic script (no font files, pure Pillow):
 
 ```bash
@@ -649,7 +434,7 @@ It draws the site's sine-swoosh mark in the plugin's house palette
 (violet/teal/magenta over purple-black) and writes the tile icons the build
 embeds (`ICON_BIG`/`ICON_SMALL` in CMakeLists.txt — juceaide turns them into the
 Windows `.ico`, the macOS `.icns` and the VST3 bundle's `Plugin.ico` for the
-plugin, standalone, installer and licence helper), plus the website favicon and
+plugin, standalone and installer), plus the website favicon and
 a vector SVG mark/lockup. Output is byte-stable for a given script, so
 re-running it never churns the repository.
 
@@ -665,18 +450,14 @@ build/GoaSynth_artefacts/Release/VST3/GoaSynth.vst3
 ```
 
 Run the tests with `ctest --test-dir build -C Release` — or, so a stale binary cannot pass for a
-fresh one, with [the checks runner](#running-the-checks-in-one-command) below. Either way there
-are seven: `RoundTripTest` (preset and state round-trip, the licensing paths, cloud-reply
-sanitising, scale quantiser, Scala microtuning, vowel filter, pump and filter drive, and
-note-off symmetry — that Scale Lock and chord memory never strand or silence a voice),
-`OverlayTest` (builds the real editor offscreen: every overlay must open on
-screen with laid-out children, the MOD pick/flash/dot workflow, and a unit-map
-sweep over every knob's value formatting),
-`PublishCheck` /
-`PublishCheckTest` (nothing seller-side or secret is about to be published with
-the website — see [Before you publish](#before-you-publish-the-preflight-check)),
-and `DocsCheck` / `DocsCheckTest` (the site's claims still match the plugin —
-see [the drift guard](#before-you-publish-the-drift-guard)).
+fresh one, with [the checks runner](#running-the-checks-in-one-command) below. There are four:
+`RoundTripTest` (preset and state round-trip, cloud-reply sanitising and the Gemini/OpenAI auth
+headers, the encrypted API-key store, scale quantiser, Scala microtuning, vowel filter, pump and
+filter drive, and note-off symmetry — that Scale Lock and chord memory never strand or silence a
+voice), `OverlayTest` (builds the real editor offscreen: every overlay must open on screen with
+laid-out children, the MOD pick/flash/dot workflow, and a unit-map sweep over every knob's value
+formatting), `ClipTest` (the master limiter never clips), and `ReleaseNotesCheck` (the newest
+released `CHANGELOG.md` section is the project version).
 
 `RoundTripTest` prints a `[phase] ...` line before each block and runs unbuffered, so if it ever dies
 mid-run the log names the block it was in rather than being empty.
@@ -694,15 +475,15 @@ refuses to continue if the build failed, and then refuses to run any binary that
 the files it was compiled from:
 
 ```bash
-python tools/run-checks.py                 # build, verify, run all seven
-python tools/run-checks.py -R DocsCheck    # one test, still built and still verified
+python tools/run-checks.py                 # build, verify, run them all
+python tools/run-checks.py -R RoundTrip    # one test, still built and still verified
 python tools/run-checks.py --list -v       # what would run, and what each was built from
 python tools/run-checks.py --no-build      # verify and run what is already there
 ```
 
 The target list comes from CMake (`ctest --show-only=json-v1`), so a test is included by
 being a test; each binary's inputs come from MSBuild's own dependency logs, so
-`RoundTripTest` is compared against every file it compiles — JUCE and all — and `DocsCheck`
+`RoundTripTest` is compared against every file it compiles — JUCE and all — and `ReleaseNotesCheck`
 against the handful it does. Neither list is written down here, because a list is what
 drifts. Entries outside the tree (the MSVC headers, the Windows DLLs the compiler reads)
 are ignored: those are the toolchain's business, and MSBuild tracks them itself. On a
@@ -711,10 +492,6 @@ CMakeLists.txt, and says so rather than pretending to be exact.
 
 Its exit codes are separate on purpose — 1 the build failed, 2 a setup problem, 3 a binary
 is behind its sources, 4 the tests failed — because each one sends you somewhere different.
-
-One check is deliberately not in here, and not in `ctest` either: the site itself is only
-checkable over the network, and everything above stays offline and deterministic. It has its own
-section, [after you push](#after-you-push-is-the-live-site-this-commit).
 
 ## Installing
 
@@ -731,7 +508,7 @@ Then rescan plugins in your DAW, create an instrument track, and play.
 GoaSynth is **free and open source**. The source in this repository is published under the
 GNU Affero General Public License v3.0 (AGPLv3, which is also the licence JUCE is used under here),
 and the compiled builds carry the same terms: use them, study the code, change it and share it.
-There is no price, no trial, no serial and no activation. See `LICENSE` and `docs/legal/eula.html`.
+There is no price, no trial, no serial and no activation. See `LICENSE` and the [terms](https://dakagoa.com/legal/terms.html).
 
 ## Notes
 
@@ -740,7 +517,7 @@ There is no price, no trial, no serial and no activation. See `LICENSE` and `doc
 How hover info and modulation indicators work in the editor — keep new
 controls consistent with this. The published copy of this section (with the
 screenshot inline) lives at
-[GoaSynth → Contributing](docs/goasynth/index.html#contrib):
+[GoaSynth → Contributing](https://dakagoa.com/goasynth/#contrib):
 
 **Tooltips.** Every interactive control has hover text, shown by the single
 `juce::TooltipWindow` owned by the editor (without it, `setTooltip()` calls
@@ -770,7 +547,7 @@ LFO's rate); a slot only counts when its amount is non-zero, and depth over
 ±0.6 adds a ring. Hovering the knob lists the routings:
 `MOD 2: LFO 1 -> CUTOFF (+40)`.
 
-![A CUTOFF knob with a velocity mod dot and its 1.5k live readout](docs/assets/mod-dots.png)
+![A CUTOFF knob with a velocity mod dot and its 1.5k live readout](Assets/mod-dots.png)
 
 The snapshot is regenerated by the test suite — run
 `GOASYNTH_KNOB_SHOT=1 ./build/Release/OverlayTest` (a routing to CUTOFF is
@@ -793,7 +570,7 @@ identified by parameter ids on the widgets (`Ctl::paramId`,
 `LfoGraph::rateParamId`, `EnvGraph::attackParamId()`) — set those ids when
 adding new routable controls or sources.
 
-![Pick-to-assign: the just-routed DST cell flashing, with a brief arrow pointing at the target knob](docs/assets/mod-pick-flash.png)
+![Pick-to-assign: the just-routed DST cell flashing, with a brief arrow pointing at the target knob](Assets/mod-pick-flash.png)
 
 Both illustrations regenerate with the suite:
 `GOASYNTH_KNOB_SHOT=1 ./build/Release/OverlayTest` (a routing to CUTOFF is

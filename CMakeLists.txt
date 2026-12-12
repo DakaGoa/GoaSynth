@@ -139,7 +139,8 @@ target_compile_definitions(OverlayTest PRIVATE
     JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=0
     GOA_TEST_BUILD=1   # test-only hooks (e.g. the fake play head)
-    GOASYNTH_DOCS_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/docs/assets"
+    GOASYNTH_DOCS_ASSETS="${CMAKE_BINARY_DIR}/screenshots"   # product screenshots; copy into the website repo
+    GOASYNTH_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs"      # the legacy update feed, docs/version.json
     GOASYNTH_VERSION="${PROJECT_VERSION}"
     GOASYNTH_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
 )
@@ -189,64 +190,16 @@ target_sources(ClipTest PRIVATE
 target_link_options(ClipTest PRIVATE "/STACK:16777216")
 add_test(NAME ClipTest COMMAND ClipTest)
 
-# The changelog is generated, not copied: CHANGELOG.md feeds the site's
-# release notes and the update feed's notes. This keeps every generated
-# artefact in lockstep with its source — editing docs/goasynth/index.html's release
-# block or docs/version.json's notes by hand fails the suite instead of
-# quietly drifting (run tools/make-changelog.py to fix).
-add_test(NAME ChangelogCheck
-         COMMAND python tools/make-changelog.py --check
+# CHANGELOG.md is the release notes' single source (the GitHub release body and
+# the website's notes are built from it): its newest released section must be
+# the project version, so a bump can't ship without its notes.
+add_test(NAME ReleaseNotesCheck
+         COMMAND python tools/release-notes.py --check
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
-# G-AcidBase's companion feed is generated from its own changelog and saved
-# public release metadata. These checks are offline; CI also runs them alone.
-add_test(NAME GAcidBaseFeedCheck
-         COMMAND python tools/make-gacidbase-feed.py --check
-         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-add_test(NAME GAcidBaseFeedTest
-         COMMAND python -m unittest discover -s tests -p test_gacidbase_feed.py
-         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-
-# Publish preflight: docs/ IS the website, so nothing seller-side or secret may
-# live there. Plain C++17, no JUCE - it only reads files. Also runnable on its
-# own before you push:  ./build/Release/PublishCheck
-add_executable(PublishCheck tests/PublishCheck.cpp)
-set_target_properties(PublishCheck PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-target_compile_definitions(PublishCheck PRIVATE
-    GOA_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs"
-)
-add_test(NAME PublishCheck COMMAND PublishCheck "${CMAKE_CURRENT_SOURCE_DIR}/docs")
-
-# Self-test for the preflight: a fresh copy of docs/ must pass, and every way of
-# leaking that the checker claims to catch must be caught.
-add_executable(PublishCheckTest tests/PublishCheckTest.cpp)
-set_target_properties(PublishCheckTest PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-target_compile_definitions(PublishCheckTest PRIVATE
-    GOA_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs"
-)
-add_test(NAME PublishCheckTest COMMAND PublishCheckTest)
-
-# Drift guard: the site's facts (price, preset bank, AI defaults, local
-# storage, trial length) must still match the plugin. PublishCheck guards leaks;
-# this guards accuracy - the site went false once when the activation gate and
-# the cloud AI engines landed in Source/ after the pages were written.
-add_executable(DocsCheck tests/DocsCheck.cpp)
-set_target_properties(DocsCheck PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-target_compile_definitions(DocsCheck PRIVATE
-    GOA_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs"
-    GOA_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
-)
-add_test(NAME DocsCheck COMMAND DocsCheck "${CMAKE_CURRENT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}")
-
-# Self-test for the drift guard: the real tree must pass, and every kind of
-# drift it claims to catch must be caught.
-add_executable(DocsCheckTest tests/DocsCheckTest.cpp)
-set_target_properties(DocsCheckTest PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
-target_compile_definitions(DocsCheckTest PRIVATE
-    GOA_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs"
-    GOA_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}"
-)
-add_test(NAME DocsCheckTest COMMAND DocsCheckTest)
+# The website lives in its own repository (DakaGoa/dakagoa.com), which checks
+# its claims against this source (price, preset bank, AI defaults, local
+# storage paths) in its own CI.
 
 # Buyer-facing installer (Windows): embeds the built VST3 bundle and the
 # standalone exe as RCDATA resources and installs them to the standard VST3

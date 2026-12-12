@@ -235,6 +235,14 @@ def licence_text() -> str:
     return (ROOT / "LICENSE").read_text(encoding="utf-8")
 
 
+def add_file(archive: zipfile.ZipFile, path: Path, name: str, stamp: tuple) -> None:
+    info = zipfile.ZipInfo(name, date_time=stamp)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    archive.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED,
+                     compresslevel=9)
+
+
 def add_text(archive: zipfile.ZipFile, text: str, name: str, stamp: tuple) -> None:
     info = zipfile.ZipInfo(name, date_time=stamp)
     info.compress_type = zipfile.ZIP_DEFLATED
